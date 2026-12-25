@@ -194,7 +194,7 @@ export default function KitchensPage() {
                                 },
                               }))
                             }
-                            className="rounded border px-2 py-1 w-24 text-center"
+                            className="rounded border px-1 py-1 w-20 text-center"
                           />
                         ) : (
                           kitchen.capacityPerDay.toLocaleString()
@@ -214,7 +214,7 @@ export default function KitchensPage() {
                                 },
                               }))
                             }
-                            className="rounded border px-2 py-1 w-16 text-center"
+                            className="rounded border px-1 py-1 w-14 text-center"
                           />
                         ) : (
                           kitchen.activeContracts
@@ -253,7 +253,7 @@ export default function KitchensPage() {
                                 },
                               }))
                             }
-                            className="rounded border px-3 py-1 text-sm"
+                            className="rounded border px-2 py-1 text-sm"
                           >
                             {statusOptions.map((status) => (
                               <option key={status} value={status}>
@@ -280,13 +280,13 @@ export default function KitchensPage() {
                           <div className="flex gap-2 justify-center">
                             <button
                               onClick={() => handleSave(kitchen.name)}
-                              className="px-3 py-1 rounded bg-pine text-white text-xs"
+                              className="px-2 py-1 rounded bg-pine text-white text-xs"
                             >
                               Save
                             </button>
                             <button
                               onClick={() => setEditingKitchen(null)}
-                              className="px-3 py-1 rounded border text-xs"
+                              className="px-2 py-1 rounded border text-xs"
                             >
                               Cancel
                             </button>
