@@ -23,7 +23,7 @@ import { importOrders, mergeBy } from "@/lib/importers";
 const statusChip = (status: string) => {
   if (status === "รับเข้าแล้ว") return "bg-sage/30 text-pine";
   if (status === "สั่งซื้อแล้ว") return "bg-sand/40 text-pine";
-  return "bg-ember/10 text-ember";
+  return "bg-ember/10 text-ember-dark";
 };
 
 const statusOptions = ["ทั้งหมด", "รออนุมัติ", "สั่งซื้อแล้ว", "รับเข้าแล้ว"];
@@ -49,8 +49,8 @@ export default function ProcurementPage() {
       "procurement_orders.csv",
       toCsv(["poNumber", "supplier", "itemSummary", "eta", "status", "total"], procurementOrders),
     );
-  const [selectedNumber, setSelectedNumber] = useState("");
-  const selectedPo = procurementOrders.find((po) => po.poNumber === selectedNumber) ?? procurementOrders[0];
+  const [selected, setSelected] = useState({ poNumber: "", at: 0 });
+  const selectedPo = procurementOrders.find((po) => po.poNumber === selected.poNumber) ?? procurementOrders[0];
   const [supplierFilter, setSupplierFilter] = useState("ทั้งหมด");
   const [statusFilter, setStatusFilter] = useState("ทั้งหมด");
   const [searchTerm, setSearchTerm] = useState("");
@@ -178,7 +178,7 @@ export default function ProcurementPage() {
       <div className="grain" />
       <div className="page-shell max-w-5xl mx-auto px-6 py-10 space-y-10">
         <header className="space-y-3">
-          <p className="uppercase tracking-[0.4em] text-xs text-ink/60 font-code">
+          <p className="uppercase tracking-[0.4em] text-xs text-ink/70 font-code">
             Procurement control
           </p>
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -209,23 +209,23 @@ export default function ProcurementPage() {
 
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
-            <p className="text-xs uppercase tracking-[0.3em] text-ink/50">จำนวน PO</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-ink/70">จำนวน PO</p>
             <p className="text-3xl font-display">{procurementOrders.length}</p>
           </div>
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
-            <p className="text-xs uppercase tracking-[0.3em] text-ink/50">ยอดรวม</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-ink/70">ยอดรวม</p>
             <p className="text-3xl font-display">
               ฿{totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}
             </p>
           </div>
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
-            <p className="text-xs uppercase tracking-[0.3em] text-ink/50">PO รออนุมัติ</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-ink/70">PO รออนุมัติ</p>
             <p className="text-3xl font-display">
               {countStatus("รออนุมัติ")}
             </p>
           </div>
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
-            <p className="text-xs uppercase tracking-[0.3em] text-ink/50">PO รับเข้าแล้ว</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-ink/70">PO รับเข้าแล้ว</p>
             <p className="text-3xl font-display">
               {countStatus("รับเข้าแล้ว")}
             </p>
@@ -235,12 +235,12 @@ export default function ProcurementPage() {
         <section className="rounded-3xl bg-white/90 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+              <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
                 Supplier spend
               </p>
               <h2 className="font-display text-2xl text-ink">Mock spend by supplier</h2>
             </div>
-            <span className="text-xs text-ink/60">mock data</span>
+            <span className="text-xs text-ink/70">mock data</span>
           </div>
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
@@ -262,7 +262,7 @@ export default function ProcurementPage() {
         <section className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
           <div className="flex flex-wrap gap-4 items-center justify-between">
             <div>
-              <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+              <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
                 รายการ PO
               </p>
               <h2 className="font-display text-2xl text-ink">Purchase orders (mock)</h2>
@@ -284,7 +284,7 @@ export default function ProcurementPage() {
           </div>
           <div className="flex flex-wrap gap-3 text-sm">
             <label className="flex items-center gap-2">
-              <span className="text-ink/60">ค้นหา PO</span>
+              <span className="text-ink/70">ค้นหา PO</span>
               <input
                 type="text"
                 placeholder="PO No..."
@@ -294,7 +294,7 @@ export default function ProcurementPage() {
               />
             </label>
             <label className="flex items-center gap-2">
-              <span className="text-ink/60">Supplier</span>
+              <span className="text-ink/70">Supplier</span>
               <select
                 value={supplierFilter}
                 onChange={(e) => setSupplierFilter(e.target.value)}
@@ -306,7 +306,7 @@ export default function ProcurementPage() {
               </select>
             </label>
             <label className="flex items-center gap-2">
-              <span className="text-ink/60">สถานะ</span>
+              <span className="text-ink/70">สถานะ</span>
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
@@ -321,7 +321,7 @@ export default function ProcurementPage() {
           {searchTerm !== "" ||
           supplierFilter !== "ทั้งหมด" ||
           statusFilter !== "ทั้งหมด" ? (
-            <p className="text-xs text-ink/60">
+            <p className="text-xs text-ink/70">
               กำลังกรอง: ค้นหา = {searchTerm || "*"} · Supplier ={" "}
               {supplierFilter !== "ทั้งหมด" ? supplierFilter : "*"} · สถานะ ={" "}
               {statusFilter !== "ทั้งหมด" ? statusFilter : "*"}
@@ -333,7 +333,7 @@ export default function ProcurementPage() {
               data={filteredOrders}
               rowKey={(row) => row.poNumber}
               defaultSort={{ key: "poNumber", direction: "asc" }}
-              onRowClick={(row) => setSelectedNumber(row.poNumber)}
+              onRowClick={(row) => setSelected({ poNumber: row.poNumber, at: Date.now() })}
             />
           </div>
         </section>
@@ -343,6 +343,7 @@ export default function ProcurementPage() {
             <DetailDrawer
               title="รายละเอียด PO"
               subtitle={selectedPo.poNumber}
+              opened={selected.at}
               actions={
                 <button
                   className="rounded-full bg-ink text-clay px-4 py-2 text-sm font-semibold shadow-panel"
@@ -372,7 +373,7 @@ export default function ProcurementPage() {
               </div>
             </DetailDrawer>
             <div className="rounded-3xl bg-white/90 border border-white/60 shadow-panel backdrop-blur-sm p-6">
-              <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+              <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
                 Steps (mock)
               </p>
               <ol className="mt-4 space-y-3 text-sm text-ink/70">
@@ -397,13 +398,13 @@ export default function ProcurementPage() {
               <li key={`${log.item}-${index}`} className="rounded-2xl border border-ink/10 bg-clay/40 px-4 py-3">
                 <div className="flex items-center justify-between">
                   <p className="font-semibold">{log.kitchen}</p>
-                  <span className="text-xs text-ink/60">{log.timestamp}</span>
+                  <span className="text-xs text-ink/70">{log.timestamp}</span>
                 </div>
                 <p className="text-sm text-ink mt-1">
                   {log.item} ({log.change > 0 ? "+" : ""}
                   {log.change})
                 </p>
-                <p className="text-xs text-ink/60">{log.reason}</p>
+                <p className="text-xs text-ink/70">{log.reason}</p>
               </li>
             ))}
           </ul>

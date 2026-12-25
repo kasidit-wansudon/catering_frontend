@@ -44,7 +44,7 @@ export function CsvImport<T extends object>({ title, convert, onImport, classNam
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 text-ink" role="dialog" aria-label={title}>
           <div className="bg-white rounded-3xl p-6 max-w-5xl w-full max-h-[80vh] overflow-auto text-left">
             <h2 className="font-display text-2xl mb-1">{title}</h2>
-            <p className="text-sm text-ink/60 mb-4">
+            <p className="text-sm text-ink/70 mb-4">
               {preview.fileName} · อ่านได้ {preview.rows.length} แถว
               {preview.skipped > 0 && ` · ข้าม ${preview.skipped} แถวที่ข้อมูลไม่ครบหรือไม่ถูกต้อง`}
             </p>
@@ -69,11 +69,11 @@ export function CsvImport<T extends object>({ title, convert, onImport, classNam
                   </tbody>
                 </table>
                 {preview.rows.length > 10 && (
-                  <p className="py-2 text-center text-ink/60">... และอีก {preview.rows.length - 10} แถว</p>
+                  <p className="py-2 text-center text-ink/70">... และอีก {preview.rows.length - 10} แถว</p>
                 )}
               </div>
             ) : (
-              <p className="text-ember">ไม่พบข้อมูลที่ใช้ได้ ลอง Export CSV เพื่อดูชื่อคอลัมน์ที่ต้องมี</p>
+              <p className="text-ember-dark">ไม่พบข้อมูลที่ใช้ได้ ลอง Export CSV เพื่อดูชื่อคอลัมน์ที่ต้องมี</p>
             )}
             <div className="mt-6 flex gap-4 justify-end">
               <button type="button" onClick={() => setPreview(null)} className="px-6 py-2 border border-ink/20 rounded-full hover:bg-ink/5 transition">

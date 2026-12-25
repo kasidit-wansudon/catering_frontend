@@ -63,7 +63,7 @@ select:not([multiple]) {
 }
 
 @media print {
-  button,
+  button:not([data-print]),
   a,
   .grain {
     display: none !important;

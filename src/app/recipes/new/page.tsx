@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { numberError, pickName } from "@/lib/importers";
 import { updateData, useData } from "@/data/store";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -19,12 +21,14 @@ export default function NewRecipePage() {
   const [form, setForm] = useState({
     name: "",
     category: "อาหารกลางวัน",
-    factory: factories[0]?.name ?? "",
+    factory: "", // the first kitchen until another one is chosen
     portions: 500,
     costPerPlate: 38.5,
     margin: 20,
     description: "",
   });
+  const factory = pickName(form.factory, factories);
+  const saved = useRef(false);
   const ingredientIdRef = useRef(2);
   const createIngredientDraft = (
     overrides?: Partial<Omit<IngredientDraft, "id">>,
@@ -49,11 +53,11 @@ export default function NewRecipePage() {
 
   const estimatedRevenue = useMemo(() => {
     const sellingPrice = form.costPerPlate * (1 + form.margin / 100);
-    return sellingPrice * form.portions;
+    return sellingPrice * form.portions || 0;
   }, [form.costPerPlate, form.margin, form.portions]);
 
   const totalIngredients = useMemo(
-    () => ingredients.reduce((sum, item) => sum + item.quantity, 0),
+    () => ingredients.reduce((sum, item) => sum + (item.quantity || 0), 0),
     [ingredients],
   );
 
@@ -87,19 +91,27 @@ export default function NewRecipePage() {
   };
 
   const handleSave = () => {
+    if (saved.current) return; // the second click of a double click
     const name = form.name.trim();
     if (!name) return setError("ใส่ชื่อสูตรก่อน");
     if (recipes.some((r) => r.name === name)) return setError("มีสูตรชื่อนี้อยู่แล้ว");
     if (!(form.portions > 0) || !(form.costPerPlate > 0)) return setError("จำนวนจานและต้นทุนต้องมากกว่า 0");
+    const wrong = numberError({ Margin: form.margin });
+    if (wrong) return setError(wrong);
+    if (ingredients.some((i) => (i.name.trim() !== "" || !!i.quantity) && !(i.name.trim() && i.quantity > 0))) {
+      return setError("วัตถุดิบแต่ละแถวต้องมีชื่อและปริมาณมากกว่า 0 แถวที่ไม่ใช้ให้ลบออก");
+    }
+    saved.current = true;
     updateData("recipes", (rows) => [
       ...rows,
       {
         name,
         category: form.category,
-        factory: form.factory || factories[0]?.name || "-",
+        factory: factory || "-",
         portions: form.portions,
         costPerPlate: form.costPerPlate,
         margin: form.margin,
+        description: form.description.trim() || undefined,
         ingredients: ingredients
           .filter((i) => i.name.trim() && i.quantity > 0)
           .map(({ name: ingredient, quantity, uom }) => ({ name: ingredient.trim(), quantity, uom })),
@@ -159,7 +171,7 @@ export default function NewRecipePage() {
       <div className="grain" />
       <div className="page-shell max-w-5xl mx-auto px-6 py-10 space-y-8">
         <header className="space-y-3">
-          <p className="uppercase tracking-[0.4em] text-xs text-ink/60 font-code">
+          <p className="uppercase tracking-[0.4em] text-xs text-ink/70 font-code">
             Create recipe (mock)
           </p>
           <div className="flex items-start justify-between gap-4 flex-wrap">
@@ -211,7 +223,7 @@ export default function NewRecipePage() {
                 <label className="text-sm text-ink/70 flex flex-col gap-1">
                   โรงครัวที่ผลิต
                   <select
-                    value={form.factory}
+                    value={factory}
                     onChange={(e) => handleChange("factory", e.target.value)}
                     className="rounded-2xl border border-ink/10 px-4 py-3"
                   >
@@ -240,28 +252,28 @@ export default function NewRecipePage() {
               <div className="grid sm:grid-cols-3 gap-4">
                 <label className="text-sm text-ink/70 flex flex-col gap-1">
                   Portion ต่อวัน
-                  <input
-                    type="number"
+                  <NumberInput
+                    label="Portion ต่อวัน"
                     value={form.portions}
-                    onChange={(e) => handleChange("portions", Number(e.target.value))}
+                    onChange={(value) => handleChange("portions", value)}
                     className="rounded-2xl border border-ink/10 px-4 py-3"
                   />
                 </label>
                 <label className="text-sm text-ink/70 flex flex-col gap-1">
                   ต้นทุนต่อจาน (บาท)
-                  <input
-                    type="number"
+                  <NumberInput
+                    label="ต้นทุนต่อจาน (บาท)"
                     value={form.costPerPlate}
-                    onChange={(e) => handleChange("costPerPlate", Number(e.target.value))}
+                    onChange={(value) => handleChange("costPerPlate", value)}
                     className="rounded-2xl border border-ink/10 px-4 py-3"
                   />
                 </label>
                 <label className="text-sm text-ink/70 flex flex-col gap-1">
                   Margin (%)
-                  <input
-                    type="number"
+                  <NumberInput
+                    label="Margin (%)"
                     value={form.margin}
-                    onChange={(e) => handleChange("margin", Number(e.target.value))}
+                    onChange={(value) => handleChange("margin", value)}
                     className="rounded-2xl border border-ink/10 px-4 py-3"
                   />
                 </label>
@@ -299,6 +311,7 @@ export default function NewRecipePage() {
                           updateIngredient(index, "name", e.target.value);
                         }}
                         placeholder="ชื่อวัตถุดิบ"
+                        aria-label={`ชื่อวัตถุดิบ แถว ${index + 1}`}
                     className="rounded-2xl border border-ink/10 px-4 py-3 w-full"
                       />
                       {openSuggestionIndex === index && (
@@ -314,19 +327,17 @@ export default function NewRecipePage() {
                             </li>
                           ))}
                           {getSuggestions(ingredient.name).length === 0 && (
-                            <li className="px-3 py-3 text-xs text-ink/60">
+                            <li className="px-3 py-3 text-xs text-ink/70">
                               ไม่พบวัตถุดิบ ใช้ชื่อใหม่ได้เลย
                             </li>
                           )}
                         </ul>
                       )}
                     </div>
-                    <input
-                      type="number"
+                    <NumberInput
+                      label={`ปริมาณ แถว ${index + 1}`}
                       value={ingredient.quantity}
-                      onChange={(e) =>
-                        updateIngredient(index, "quantity", Number(e.target.value))
-                      }
+                      onChange={(value) => updateIngredient(index, "quantity", value)}
                       placeholder="ปริมาณ"
                       className="rounded-2xl border border-ink/10 px-4 py-3"
                     />
@@ -335,12 +346,14 @@ export default function NewRecipePage() {
                       value={ingredient.uom}
                       onChange={(e) => updateIngredient(index, "uom", e.target.value)}
                       placeholder="หน่วย"
+                      aria-label={`หน่วย แถว ${index + 1}`}
                       className="rounded-2xl border border-ink/10 px-4 py-3"
                     />
                     <button
                       type="button"
                       onClick={() => removeIngredient(index)}
-                      className="text-xs text-ember hover:underline"
+                      aria-label={`ลบแถว ${index + 1}`}
+                      className="text-xs text-ember-dark hover:underline"
                     >
                       ลบ
                     </button>
@@ -350,7 +363,7 @@ export default function NewRecipePage() {
             </section>
 
             <div className="flex flex-wrap gap-3">
-              {error && <p className="w-full text-sm text-ember" role="alert">{error}</p>}
+              {error && <p className="w-full text-sm text-ember-dark" role="alert">{error}</p>}
               <button
                 type="button"
                 onClick={handleSave}
@@ -381,12 +394,12 @@ export default function NewRecipePage() {
               <div>
                 <p className="text-clay/70">ราคาขายต่อจาน (mock)</p>
                 <p className="text-xl font-semibold">
-                  ฿{(form.costPerPlate * (1 + form.margin / 100)).toFixed(2)}
+                  ฿{(form.costPerPlate * (1 + form.margin / 100) || 0).toFixed(2)}
                 </p>
               </div>
               <div>
                 <p className="text-clay/70">โรงครัว</p>
-                <p className="text-lg font-semibold">{form.factory}</p>
+                <p className="text-lg font-semibold">{factory}</p>
               </div>
               <div>
                 <p className="text-clay/70">วัตถุดิบทั้งหมด</p>
@@ -399,7 +412,7 @@ export default function NewRecipePage() {
                 <ul className="text-xs space-y-1 text-clay/80">
                   {ingredients.map((item) => (
                     <li key={item.id}>
-                      - {item.name || "ไม่ระบุ"} ({item.quantity} {item.uom})
+                      - {item.name || "ไม่ระบุ"} ({item.quantity || 0} {item.uom})
                     </li>
                   ))}
                 </ul>

@@ -23,6 +23,7 @@ type SortableTableProps<T> = {
   rowKey: (row: T) => string;
   defaultSort?: SortState;
   className?: string;
+  // The first cell becomes a button, so the row also opens without a mouse.
   onRowClick?: (row: T) => void;
 };
 
@@ -69,7 +70,7 @@ export function SortableTable<T>({
   return (
     <table className={`w-full text-sm text-left ${className ?? ""}`}>
       <thead>
-        <tr className="text-ink/60">
+        <tr className="text-ink/70">
           {columns.map((col) => {
             const align = col.align ?? "left";
             const isSorted = sortState?.key === col.key;
@@ -77,7 +78,7 @@ export function SortableTable<T>({
             const alignClass =
               align === "center" ? "text-center" : align === "right" ? "text-right" : "";
             return (
-              <th key={String(col.key)} className={`pb-3 font-semibold ${alignClass}`}>
+              <th key={String(col.key)} aria-sort={isSorted ? (sortState!.direction === "asc" ? "ascending" : "descending") : undefined} className={`pb-3 font-semibold ${alignClass}`}>
                 {col.sortable ? (
                   <button
                     type="button"
@@ -104,14 +105,28 @@ export function SortableTable<T>({
             }`}
             onClick={() => onRowClick?.(row)}
           >
-            {columns.map((col) => {
+            {columns.map((col, index) => {
               const align = col.align ?? "left";
               const alignClass =
                 align === "center" ? "text-center" : align === "right" ? "text-right" : "";
               const value = col.render ? col.render(row) : ((row as Record<string, unknown>)[col.key] as ReactNode);
               return (
                 <td key={String(col.key)} className={`py-3 ${alignClass}`}>
-                  {value}
+                  {onRowClick && index === 0 ? (
+                    <button
+                      type="button"
+                      data-print
+                      className="text-left hover:underline"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onRowClick(row);
+                      }}
+                    >
+                      {value}
+                    </button>
+                  ) : (
+                    value
+                  )}
                 </td>
               );
             })}

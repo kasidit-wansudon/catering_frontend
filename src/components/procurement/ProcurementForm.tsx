@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { orderItems } from "@/lib/importers";
 import { formatDateTime, localDateTime } from "@/lib/format";
 
 export type ProcurementItemRow = {
@@ -65,7 +67,7 @@ export default function ProcurementForm({
   );
 
   const totalAmount = useMemo(
-    () => items.reduce((sum, row) => sum + row.qty * row.price, 0),
+    () => items.reduce((sum, row) => sum + (row.qty * row.price || 0), 0),
     [items],
   );
 
@@ -87,12 +89,11 @@ export default function ProcurementForm({
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const filled = items.filter((row) => row.name.trim());
-    if (filled.length === 0) return setError("ใส่วัตถุดิบอย่างน้อย 1 รายการ");
-    if (filled.some((row) => !(row.qty > 0) || !(row.price >= 0))) return setError("ปริมาณต้องมากกว่า 0 และราคาต้องไม่ติดลบ");
+    const checked = orderItems(items);
+    if ("error" in checked) return setError(checked.error);
     if (!values.eta) return setError("เลือกกำหนดส่งก่อน");
     setError("");
-    onSubmit?.({ values, items: filled, totalAmount });
+    onSubmit?.({ values, items: checked.items, totalAmount });
   };
 
   return (
@@ -100,7 +101,7 @@ export default function ProcurementForm({
       <div className="grain" />
       <div className="page-shell max-w-5xl mx-auto px-6 py-10 space-y-8">
         <header className="space-y-3">
-          <p className="uppercase tracking-[0.4em] text-xs text-ink/60 font-code">
+          <p className="uppercase tracking-[0.4em] text-xs text-ink/70 font-code">
             Purchase order (mock)
           </p>
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -149,7 +150,7 @@ export default function ProcurementForm({
                     onChange={(e) => handleValueChange("kitchen", e.target.value)}
                     className="rounded-2xl border border-ink/10 px-4 py-3"
                   >
-                    {kitchens.map((kitchen) => (
+                    {[...new Set([values.kitchen, ...kitchens])].filter(Boolean).map((kitchen) => (
                       <option key={kitchen}>{kitchen}</option>
                     ))}
                   </select>
@@ -225,14 +226,13 @@ export default function ProcurementForm({
                       value={item.name}
                       onChange={(e) => handleItemChange(index, "name", e.target.value)}
                       placeholder="ชื่อวัตถุดิบ"
+                      aria-label={`ชื่อวัตถุดิบ แถว ${index + 1}`}
                       className="rounded-2xl border border-ink/10 px-4 py-2"
                     />
-                    <input
-                      type="number"
+                    <NumberInput
+                      label={`ปริมาณ แถว ${index + 1}`}
                       value={item.qty}
-                      onChange={(e) =>
-                        handleItemChange(index, "qty", Number(e.target.value))
-                      }
+                      onChange={(value) => handleItemChange(index, "qty", value)}
                       className="rounded-2xl border border-ink/10 px-4 py-2"
                       placeholder="ปริมาณ"
                     />
@@ -242,20 +242,20 @@ export default function ProcurementForm({
                       onChange={(e) => handleItemChange(index, "uom", e.target.value)}
                       className="rounded-2xl border border-ink/10 px-4 py-2"
                       placeholder="หน่วย"
+                      aria-label={`หน่วย แถว ${index + 1}`}
                     />
-                    <input
-                      type="number"
+                    <NumberInput
+                      label={`ราคา/หน่วย แถว ${index + 1}`}
                       value={item.price}
-                      onChange={(e) =>
-                        handleItemChange(index, "price", Number(e.target.value))
-                      }
+                      onChange={(value) => handleItemChange(index, "price", value)}
                       className="rounded-2xl border border-ink/10 px-4 py-2"
                       placeholder="ราคา/หน่วย"
                     />
                     <button
                       type="button"
                       onClick={() => removeItem(index)}
-                      className="text-xs text-ember hover:underline"
+                      aria-label={`ลบแถว ${index + 1}`}
+                      className="text-xs text-ember-dark hover:underline"
                     >
                       ลบ
                     </button>
@@ -265,7 +265,7 @@ export default function ProcurementForm({
             </section>
 
             <div className="flex flex-wrap gap-3">
-              {error && <p className="w-full text-sm text-ember" role="alert">{error}</p>}
+              {error && <p className="w-full text-sm text-ember-dark" role="alert">{error}</p>}
               <button
                 type="submit"
                 className="rounded-full bg-ink text-clay px-5 py-3 text-sm font-semibold tracking-wide shadow-panel"

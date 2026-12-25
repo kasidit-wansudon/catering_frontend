@@ -15,10 +15,11 @@ import {
 } from "recharts";
 import Link from "next/link";
 import { useState } from "react";
+import { NumberInput } from "@/components/ui/NumberInput";
 import { CsvImport } from "@/components/ui/CsvImport";
 import { updateData, useData } from "@/data/store";
 import { downloadCsv, toCsv } from "@/lib/csv";
-import { importPriceBook, mergeBy } from "@/lib/importers";
+import { importPriceBook, mergeBy, numberError } from "@/lib/importers";
 
 export default function PricingPage() {
   const { priceBook, recipes, stock } = useData();
@@ -31,15 +32,21 @@ export default function PricingPage() {
       toCsv(["ingredient", "category", "avgCost", "lastWeekCost", "recommendedPrice", "variance"], priceBook),
     );
 
+  const [rowError, setRowError] = useState("");
   const [editingPricing, setEditingPricing] = useState<string | null>(null);
   const [editedPricingData, setEditedPricingData] = useState<Record<string, Partial<PriceBookEntry>>>({});
 
   const handleEditPricing = (item: PriceBookEntry) => {
     setEditingPricing(item.ingredient);
-    setEditedPricingData(prev => ({ ...prev, [item.ingredient]: { ...item } }));
+    setEditedPricingData(prev => ({ ...prev, [item.ingredient]: {} }));
+    setRowError("");
   };
 
-  const handleSavePricing = (ingredient: string) => {
+  const handleSavePricing = (item: PriceBookEntry) => {
+    const { ingredient } = item;
+    const wrong = numberError({ "ราคาขายแนะนำ": { ...item, ...editedPricingData[ingredient] }.recommendedPrice });
+    if (wrong) return setRowError(wrong);
+    setRowError("");
     updateData("priceBook", (rows) => rows.map((r) => (r.ingredient === ingredient ? { ...r, ...editedPricingData[ingredient] } : r)));
     setEditingPricing(null);
   };
@@ -48,7 +55,7 @@ export default function PricingPage() {
       <div className="grain" />
       <div className="page-shell max-w-5xl mx-auto px-6 py-10 space-y-10">
         <header className="space-y-3">
-          <p className="uppercase tracking-[0.4em] text-xs text-ink/60 font-code">
+          <p className="uppercase tracking-[0.4em] text-xs text-ink/70 font-code">
             Pricing intelligence
           </p>
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -91,12 +98,12 @@ export default function PricingPage() {
         <section className="rounded-3xl bg-white/85 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+              <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
                 กราฟต้นทุนวัตถุดิบหลัก
               </p>
               <h2 className="font-display text-2xl text-ink">Chicken · Holy Basil · Coconut</h2>
             </div>
-            <span className="text-xs text-ink/60">mock trend</span>
+            <span className="text-xs text-ink/70">mock trend</span>
           </div>
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
@@ -116,16 +123,17 @@ export default function PricingPage() {
         <section id="price-book" className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+              <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
                 Price book
               </p>
               <h2 className="font-display text-2xl text-ink">รายการราคาวัตถุดิบตัวอย่าง</h2>
             </div>
           </div>
+          {rowError && <p className="text-sm text-ember-dark" role="alert">{rowError}</p>}
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead>
-                <tr className="text-ink/60">
+                <tr className="text-ink/70">
                   <th className="pb-3 font-semibold">วัตถุดิบ</th>
                   <th className="pb-3 font-semibold">หมวด</th>
                   <th className="pb-3 font-semibold text-center">ราคาเฉลี่ย</th>
@@ -144,7 +152,7 @@ export default function PricingPage() {
                     <td className="py-3 text-center text-ink/70">฿{item.lastWeekCost}</td>
                     <td className="py-3 text-center text-ink font-semibold">
                       {editingPricing === item.ingredient ? (
-                        <input type="number" value={editedPricingData[item.ingredient]?.recommendedPrice ?? item.recommendedPrice} onChange={(e) => setEditedPricingData(prev => ({ ...prev, [item.ingredient]: { ...prev[item.ingredient], recommendedPrice: +e.target.value } }))} className="rounded border px-2 py-1 w-20 text-center" />
+                        <NumberInput label={`ราคาขายแนะนำ ${item.ingredient}`} value={editedPricingData[item.ingredient]?.recommendedPrice ?? item.recommendedPrice} onChange={(recommendedPrice) => setEditedPricingData(prev => ({ ...prev, [item.ingredient]: { ...prev[item.ingredient], recommendedPrice } }))} className="rounded border px-2 py-1 w-20 text-center" />
                       ) : (
                         `฿${item.recommendedPrice}`
                       )}
@@ -152,7 +160,7 @@ export default function PricingPage() {
                     <td className="py-3 text-center text-sm">
                       <span
                         className={`px-3 py-1 rounded-full font-semibold ${
-                          item.variance < 0 ? "bg-sage/30 text-pine" : "bg-ember/10 text-ember"
+                          item.variance < 0 ? "bg-sage/30 text-pine" : "bg-ember/10 text-ember-dark"
                         }`}
                       >
                         {item.variance > 0 ? "+" : ""}
@@ -162,8 +170,8 @@ export default function PricingPage() {
                     <td className="py-3 text-center">
                       {editingPricing === item.ingredient ? (
                         <div className="flex gap-2 justify-center">
-                          <button onClick={() => handleSavePricing(item.ingredient)} className="px-3 py-1 rounded bg-pine text-white text-xs">Save</button>
-                          <button onClick={() => setEditingPricing(null)} className="px-3 py-1 rounded border text-xs">Cancel</button>
+                          <button onClick={() => handleSavePricing(item)} className="px-3 py-1 rounded bg-pine text-white text-xs">Save</button>
+                          <button onClick={() => { setEditingPricing(null); setRowError(""); }} className="px-3 py-1 rounded border text-xs">Cancel</button>
                         </div>
                       ) : (
                         <button onClick={() => handleEditPricing(item)} className="px-3 py-1 rounded border text-xs hover:bg-gray-100">Edit</button>
@@ -180,7 +188,7 @@ export default function PricingPage() {
           <div className="rounded-3xl bg-white/90 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-2xl text-ink">สูตรต้นทุนต่ำสุด</h2>
-              <span className="text-xs text-ink/60">mock insight</span>
+              <span className="text-xs text-ink/70">mock insight</span>
             </div>
             <ul className="space-y-3 text-sm">
               {costLeaders.map((recipe) => (
@@ -188,11 +196,11 @@ export default function PricingPage() {
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="font-semibold">{recipe.name}</p>
-                      <p className="text-xs text-ink/60">{recipe.factory}</p>
+                      <p className="text-xs text-ink/70">{recipe.factory}</p>
                     </div>
                     <span className="text-sm font-semibold">฿{recipe.costPerPlate.toFixed(2)}</span>
                   </div>
-                  <p className="text-xs text-ink/60">{recipe.category}</p>
+                  <p className="text-xs text-ink/70">{recipe.category}</p>
                 </li>
               ))}
             </ul>

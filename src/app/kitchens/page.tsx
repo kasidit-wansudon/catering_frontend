@@ -3,10 +3,11 @@
 import Link from "next/link";
 import type { FactoryProfile } from "@/data/mock-dashboard";
 import { useState } from "react";
+import { NumberInput } from "@/components/ui/NumberInput";
 import { CsvImport } from "@/components/ui/CsvImport";
 import { updateData, useData } from "@/data/store";
 import { downloadCsv, toCsv } from "@/lib/csv";
-import { FACTORY_STATUS as statusOptions, importFactories, mergeBy } from "@/lib/importers";
+import { FACTORY_STATUS as statusOptions, importFactories, mergeBy, numberError } from "@/lib/importers";
 
 type DraftKitchen = Omit<FactoryProfile, "capacityPerDay" | "activeContracts"> & {
   capacityPerDay: number | string;
@@ -16,6 +17,7 @@ type DraftKitchen = Omit<FactoryProfile, "capacityPerDay" | "activeContracts"> &
 export default function KitchensPage() {
   const { factories: kitchenData } = useData();
   const [error, setError] = useState("");
+  const [rowError, setRowError] = useState("");
   const [editingKitchen, setEditingKitchen] = useState<string | null>(null);
   const [editedData, setEditedData] = useState<Record<string, Partial<FactoryProfile>>>({});
 
@@ -40,22 +42,17 @@ export default function KitchensPage() {
 
   const handleEdit = (kitchen: FactoryProfile) => {
     setEditingKitchen(kitchen.name);
-    setEditedData((prev) => ({ ...prev, [kitchen.name]: { ...kitchen } }));
+    setEditedData((prev) => ({ ...prev, [kitchen.name]: {} }));
+    setRowError("");
   };
 
-  const handleSave = (name: string) => {
-    updateData("factories", (prev) =>
-      prev.map((k) =>
-        k.name === name
-          ? {
-              ...k,
-              ...editedData[name],
-              capacityPerDay: Number(editedData[name]?.capacityPerDay ?? k.capacityPerDay),
-              activeContracts: Number(editedData[name]?.activeContracts ?? k.activeContracts),
-            }
-          : k,
-      ),
-    );
+  const handleSave = (kitchen: FactoryProfile) => {
+    const { name } = kitchen;
+    const next = { ...kitchen, ...editedData[name] };
+    const wrong = numberError({ Capacity: next.capacityPerDay, "Active contracts": next.activeContracts });
+    if (wrong) return setRowError(wrong);
+    setRowError("");
+    updateData("factories", (prev) => prev.map((k) => (k.name === name ? { ...k, ...editedData[name] } : k)));
     setEditingKitchen(null);
   };
 
@@ -69,6 +66,8 @@ export default function KitchensPage() {
     const name = newKitchen.name.trim();
     if (!name || !newKitchen.location.trim()) return setError("กรอกชื่อครัวและสถานที่ก่อน");
     if (kitchenData.some((k) => k.name === name)) return setError("มีครัวชื่อนี้อยู่แล้ว");
+    const wrong = numberError({ "Capacity/วัน": Number(newKitchen.capacityPerDay), "Active contracts": Number(newKitchen.activeContracts) });
+    if (wrong) return setError(wrong);
     setError("");
     const kitchen: FactoryProfile = {
       name,
@@ -94,7 +93,7 @@ export default function KitchensPage() {
       <div className="grain" />
       <div className="page-shell max-w-6xl mx-auto px-6 py-10 space-y-10">
         <header className="space-y-3">
-          <p className="uppercase tracking-[0.4em] text-xs text-ink/60 font-code">
+          <p className="uppercase tracking-[0.4em] text-xs text-ink/70 font-code">
             Destination kitchens
           </p>
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -131,21 +130,21 @@ export default function KitchensPage() {
 
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
-            <p className="text-xs uppercase tracking-[0.3em] text-ink/50">จำนวนครัว</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-ink/70">จำนวนครัว</p>
             <p className="text-3xl font-display">{kitchenData.length} แห่ง</p>
           </div>
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
-            <p className="text-xs uppercase tracking-[0.3em] text-ink/50">พร้อมใช้งาน</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-ink/70">พร้อมใช้งาน</p>
             <p className="text-3xl font-display">{availableKitchens}</p>
           </div>
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
-            <p className="text-xs uppercase tracking-[0.3em] text-ink/50">Capacity รวม</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-ink/70">Capacity รวม</p>
             <p className="text-3xl font-display">
               {overallCapacity.toLocaleString()} จาน/วัน
             </p>
           </div>
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
-            <p className="text-xs uppercase tracking-[0.3em] text-ink/50">Active contracts</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-ink/70">Active contracts</p>
             <p className="text-3xl font-display">
               {kitchenData.reduce((sum, item) => sum + item.activeContracts, 0)}
             </p>
@@ -156,16 +155,17 @@ export default function KitchensPage() {
           <div className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+                <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
                   รายชื่อครัวปลายทาง
                 </p>
                 <h2 className="font-display text-2xl text-ink">Destination roster</h2>
               </div>
             </div>
+            {rowError && <p className="text-sm text-ember-dark" role="alert">{rowError}</p>}
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
                 <thead>
-                  <tr className="text-ink/60">
+                  <tr className="text-ink/70">
                     <th className="pb-3 font-semibold">ครัว</th>
                     <th className="pb-3 font-semibold">สถานที่</th>
                     <th className="pb-3 font-semibold text-center">Capacity</th>
@@ -182,15 +182,15 @@ export default function KitchensPage() {
                       <td className="py-3 text-ink/70">{kitchen.location}</td>
                       <td className="py-3 text-center text-ink font-semibold">
                         {editingKitchen === kitchen.name ? (
-                          <input
-                            type="number"
+                          <NumberInput
+                            label={`Capacity ${kitchen.name}`}
                             value={editedData[kitchen.name]?.capacityPerDay ?? kitchen.capacityPerDay}
-                            onChange={(e) =>
+                            onChange={(capacityPerDay) =>
                               setEditedData((prev) => ({
                                 ...prev,
                                 [kitchen.name]: {
                                   ...prev[kitchen.name],
-                                  capacityPerDay: Number(e.target.value),
+                                  capacityPerDay,
                                 },
                               }))
                             }
@@ -202,15 +202,15 @@ export default function KitchensPage() {
                       </td>
                       <td className="py-3 text-center text-ink font-semibold">
                         {editingKitchen === kitchen.name ? (
-                          <input
-                            type="number"
+                          <NumberInput
+                            label={`Active contracts ${kitchen.name}`}
                             value={editedData[kitchen.name]?.activeContracts ?? kitchen.activeContracts}
-                            onChange={(e) =>
+                            onChange={(activeContracts) =>
                               setEditedData((prev) => ({
                                 ...prev,
                                 [kitchen.name]: {
                                   ...prev[kitchen.name],
-                                  activeContracts: Number(e.target.value),
+                                  activeContracts,
                                 },
                               }))
                             }
@@ -224,6 +224,7 @@ export default function KitchensPage() {
                         {editingKitchen === kitchen.name ? (
                           <input
                             type="text"
+                            aria-label={`Kitchen lead ${kitchen.name}`}
                             value={editedData[kitchen.name]?.kitchenLead ?? kitchen.kitchenLead}
                             onChange={(e) =>
                               setEditedData((prev) => ({
@@ -243,6 +244,7 @@ export default function KitchensPage() {
                       <td className="py-3 text-center">
                         {editingKitchen === kitchen.name ? (
                           <select
+                            aria-label={`สถานะ ${kitchen.name}`}
                             value={editedData[kitchen.name]?.status ?? kitchen.status}
                             onChange={(e) =>
                               setEditedData((prev) => ({
@@ -268,7 +270,7 @@ export default function KitchensPage() {
                                 ? "bg-sage/30 text-pine"
                                 : kitchen.status === "กำลังขยาย"
                                 ? "bg-sand/40 text-pine"
-                                : "bg-ember/10 text-ember"
+                                : "bg-ember/10 text-ember-dark"
                             }`}
                           >
                             {kitchen.status}
@@ -279,13 +281,13 @@ export default function KitchensPage() {
                         {editingKitchen === kitchen.name ? (
                           <div className="flex gap-2 justify-center">
                             <button
-                              onClick={() => handleSave(kitchen.name)}
+                              onClick={() => handleSave(kitchen)}
                               className="px-2 py-1 rounded bg-pine text-white text-xs"
                             >
                               Save
                             </button>
                             <button
-                              onClick={() => setEditingKitchen(null)}
+                              onClick={() => { setEditingKitchen(null); setRowError(""); }}
                               className="px-2 py-1 rounded border text-xs"
                             >
                               Cancel
@@ -301,7 +303,7 @@ export default function KitchensPage() {
                             </button>
                             <button
                               onClick={() => handleDelete(kitchen.name)}
-                              className="px-3 py-1 rounded-full border border-ember/20 text-ember hover:bg-ember/5 text-xs"
+                              className="px-3 py-1 rounded-full border border-ember/20 text-ember-dark hover:bg-ember/5 text-xs"
                             >
                               Delete
                             </button>
@@ -390,8 +392,8 @@ export default function KitchensPage() {
               >
                 + เพิ่มครัวเข้ารายการ
               </button>
-              {error && <p className="text-sm text-ember" role="alert">{error}</p>}
-              <p className="text-xs text-ink/60">* ข้อมูล mock เก็บไว้ในเบราว์เซอร์นี้เท่านั้น</p>
+              {error && <p className="text-sm text-ember-dark" role="alert">{error}</p>}
+              <p className="text-xs text-ink/70">* ข้อมูล mock เก็บไว้ในเบราว์เซอร์นี้เท่านั้น</p>
             </div>
           </aside>
         </section>

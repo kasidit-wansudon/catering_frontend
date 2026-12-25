@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { NumberInput } from "@/components/ui/NumberInput";
 import { updateData, useData } from "@/data/store";
-import { nextNumber } from "@/lib/importers";
-import { useMemo, useState } from "react";
+import { nextNumber, numberError, pickName } from "@/lib/importers";
+import { useMemo, useRef, useState } from "react";
 
 const mockClients = [
   "Alpha Robotics",
@@ -19,7 +20,7 @@ export default function NewQuotePage() {
   const [error, setError] = useState("");
   const [form, setForm] = useState({
     client: mockClients[0],
-    plant: factories[0]?.name ?? "",
+    plant: "", // the first kitchen until another one is chosen
     mealCount: 600,
     pricePerHead: 75,
     note: "",
@@ -28,8 +29,11 @@ export default function NewQuotePage() {
     status: "ร่าง" as "ร่าง" | "ส่งแล้ว" | "อนุมัติ",
   });
 
+  const plant = pickName(form.plant, factories);
+  const saved = useRef(false);
+
   const estimatedRevenue = useMemo(
-    () => form.mealCount * form.pricePerHead,
+    () => form.mealCount * form.pricePerHead || 0,
     [form.mealCount, form.pricePerHead],
   );
 
@@ -39,14 +43,18 @@ export default function NewQuotePage() {
   ) => setForm((prev) => ({ ...prev, [field]: value }));
 
   const handleSave = () => {
+    if (saved.current) return; // the second click of a double click
+    const wrong = numberError({ "จำนวนหัว/มื้อ": form.mealCount, "ราคาต่อหัว": form.pricePerHead });
+    if (wrong) return setError(wrong);
     if (!(form.mealCount > 0) || !(form.pricePerHead > 0)) return setError("จำนวนหัวและราคาต่อหัวต้องมากกว่า 0");
     if (!form.effectiveDate) return setError("เลือกวันที่มีผลก่อน");
+    saved.current = true;
     updateData("quotes", (rows) => [
       ...rows,
       {
         id: nextNumber(rows.map((q) => q.id), `QT-${form.effectiveDate.slice(0, 4)}-`, 3),
         client: form.client,
-        plant: form.plant || factories[0]?.name || "-",
+        plant: plant || "-",
         mealCount: form.mealCount,
         pricePerHead: form.pricePerHead,
         status: form.status,
@@ -62,7 +70,7 @@ export default function NewQuotePage() {
       <div className="grain" />
       <div className="page-shell max-w-4xl mx-auto px-6 py-10 space-y-8">
         <header className="space-y-3">
-          <p className="uppercase tracking-[0.4em] text-xs text-ink/60 font-code">
+          <p className="uppercase tracking-[0.4em] text-xs text-ink/70 font-code">
             Quote composer (mock)
           </p>
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -103,7 +111,7 @@ export default function NewQuotePage() {
                 <label className="text-sm text-ink/70 flex flex-col gap-1">
                   โรงครัวที่ให้บริการ
                   <select
-                    value={form.plant}
+                    value={plant}
                     onChange={(e) => handleChange("plant", e.target.value)}
                     className="rounded-2xl border border-ink/10 px-4 py-3"
                   >
@@ -130,19 +138,19 @@ export default function NewQuotePage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="text-sm text-ink/70 flex flex-col gap-1">
                   จำนวนหัว/มื้อ
-                  <input
-                    type="number"
+                  <NumberInput
+                    label="จำนวนหัว/มื้อ"
                     value={form.mealCount}
-                    onChange={(e) => handleChange("mealCount", Number(e.target.value))}
+                    onChange={(value) => handleChange("mealCount", value)}
                     className="rounded-2xl border border-ink/10 px-4 py-3"
                   />
                 </label>
                 <label className="text-sm text-ink/70 flex flex-col gap-1">
                   ราคาต่อหัว (บาท)
-                  <input
-                    type="number"
+                  <NumberInput
+                    label="ราคาต่อหัว (บาท)"
                     value={form.pricePerHead}
-                    onChange={(e) => handleChange("pricePerHead", Number(e.target.value))}
+                    onChange={(value) => handleChange("pricePerHead", value)}
                     className="rounded-2xl border border-ink/10 px-4 py-3"
                   />
                 </label>
@@ -183,7 +191,7 @@ export default function NewQuotePage() {
             </section>
 
             <div className="flex flex-wrap gap-3">
-              {error && <p className="w-full text-sm text-ember" role="alert">{error}</p>}
+              {error && <p className="w-full text-sm text-ember-dark" role="alert">{error}</p>}
               <button
                 type="button"
                 onClick={handleSave}
@@ -211,17 +219,17 @@ export default function NewQuotePage() {
               </div>
               <div>
                 <p className="text-clay/70">โรงครัว</p>
-                <p className="text-lg font-semibold">{form.plant}</p>
+                <p className="text-lg font-semibold">{plant}</p>
               </div>
               <div>
                 <p className="text-clay/70">จำนวนหัว</p>
                 <p className="text-2xl font-display">
-                  {form.mealCount.toLocaleString()} หัว/มื้อ
+                  {(form.mealCount || 0).toLocaleString()} หัว/มื้อ
                 </p>
               </div>
               <div>
                 <p className="text-clay/70">ราคาต่อหัว</p>
-                <p className="text-2xl font-display">฿{form.pricePerHead.toFixed(2)}</p>
+                <p className="text-2xl font-display">฿{(form.pricePerHead || 0).toFixed(2)}</p>
               </div>
               <div>
                 <p className="text-clay/70">รายได้คาดการณ์ (ต่อมื้อ)</p>
@@ -243,7 +251,7 @@ export default function NewQuotePage() {
         <section className="rounded-3xl bg-white/90 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-xl">ใบเสนอราคาที่เคยทำ</h2>
-            <span className="text-xs text-ink/60">mock data</span>
+            <span className="text-xs text-ink/70">mock data</span>
           </div>
           <div className="grid gap-3 text-sm">
             {quotes.map((quote) => (
@@ -253,11 +261,11 @@ export default function NewQuotePage() {
               >
                 <div>
                   <p className="font-semibold">{quote.id}</p>
-                  <p className="text-xs text-ink/60">{quote.client}</p>
+                  <p className="text-xs text-ink/70">{quote.client}</p>
                 </div>
                 <p className="text-ink/70">{quote.plant}</p>
                 <p className="font-semibold">฿{quote.pricePerHead}</p>
-                <span className="text-xs text-ink/60">{quote.status}</span>
+                <span className="text-xs text-ink/70">{quote.status}</span>
               </div>
             ))}
           </div>

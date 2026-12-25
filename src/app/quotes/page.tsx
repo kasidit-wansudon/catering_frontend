@@ -5,11 +5,12 @@ import type { QuoteRecord } from "@/data/mock-dashboard";
 import { useMemo, useState } from "react";
 import { SortableTable, Column } from "@/components/ui/SortableTable";
 import { DetailDrawer } from "@/components/ui/DetailDrawer";
+import { NumberInput } from "@/components/ui/NumberInput";
 import { CsvImport } from "@/components/ui/CsvImport";
 import { updateData, useData } from "@/data/store";
 import { downloadCsv, toCsv } from "@/lib/csv";
 import { formatDate } from "@/lib/format";
-import { importQuotes, mergeBy } from "@/lib/importers";
+import { importQuotes, mergeBy, numberError } from "@/lib/importers";
 
 const statusClass = (status: string) => {
   if (status === "อนุมัติ") return "bg-sage/30 text-pine";
@@ -29,23 +30,29 @@ export default function QuotesPage() {
       toCsv(["id", "client", "plant", "mealCount", "pricePerHead", "status", "effectiveDate", "note"], quotes),
     );
 
+  const [rowError, setRowError] = useState("");
   const [editingQuoteId, setEditingQuoteId] = useState<string | null>(null);
   const [editedQuoteData, setEditedQuoteData] = useState<Record<string, Partial<QuoteRecord>>>({});
 
   const handleEditQuote = (quote: QuoteRecord) => {
     setEditingQuoteId(quote.id);
-    setEditedQuoteData(prev => ({ ...prev, [quote.id]: { ...quote } }));
+    setEditedQuoteData(prev => ({ ...prev, [quote.id]: {} }));
+    setRowError("");
   };
 
-  const handleSaveQuote = (id: string) => {
+  const handleSaveQuote = (quote: QuoteRecord) => {
+    const { id } = quote;
+    const wrong = numberError({ "ราคา/หัว": { ...quote, ...editedQuoteData[id] }.pricePerHead });
+    if (wrong) return setRowError(wrong);
+    setRowError("");
     updateData("quotes", (rows) => rows.map((q) => (q.id === id ? { ...q, ...editedQuoteData[id] } : q)));
     setEditingQuoteId(null);
   };
   const [statusFilter, setStatusFilter] = useState("ทั้งหมด");
   const [plantFilter, setPlantFilter] = useState("ทั้งหมด");
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedId, setSelectedId] = useState("");
-  const selectedQuote = quotes.find((q) => q.id === selectedId);
+  const [selected, setSelected] = useState({ id: "", at: 0 });
+  const selectedQuote = quotes.find((q) => q.id === selected.id);
 
   const columns: Column<QuoteRecord>[] = [
       {
@@ -59,7 +66,7 @@ export default function QuotesPage() {
         render: (row) => (
           <div>
             <p className="font-semibold text-ink">{row.client}</p>
-            <p className="text-xs text-ink/60">{row.note}</p>
+            <p className="text-xs text-ink/70">{row.note}</p>
           </div>
         ),
       },
@@ -82,7 +89,7 @@ export default function QuotesPage() {
         sortable: true,
         render: (row) => {
           if (editingQuoteId === row.id) {
-            return <input type="number" value={editedQuoteData[row.id]?.pricePerHead ?? row.pricePerHead} onChange={(e) => setEditedQuoteData(prev => ({ ...prev, [row.id]: { ...prev[row.id], pricePerHead: +e.target.value } }))} className="rounded border px-2 py-1 w-20 text-center" />;
+            return <NumberInput label={`ราคา/หัว ${row.id}`} value={editedQuoteData[row.id]?.pricePerHead ?? row.pricePerHead} onChange={(pricePerHead) => setEditedQuoteData(prev => ({ ...prev, [row.id]: { ...prev[row.id], pricePerHead } }))} className="rounded border px-2 py-1 w-20 text-center" />;
           } else {
             return `฿${row.pricePerHead}`;
           }
@@ -111,8 +118,8 @@ export default function QuotesPage() {
         render: (row) => (
           editingQuoteId === row.id ? (
             <div className="flex gap-2 justify-center">
-              <button onClick={(e) => { e.stopPropagation(); handleSaveQuote(row.id); }} className="px-3 py-1 rounded bg-pine text-white text-xs">Save</button>
-              <button onClick={(e) => { e.stopPropagation(); setEditingQuoteId(null); }} className="px-3 py-1 rounded border text-xs">Cancel</button>
+              <button onClick={(e) => { e.stopPropagation(); handleSaveQuote(row); }} className="px-3 py-1 rounded bg-pine text-white text-xs">Save</button>
+              <button onClick={(e) => { e.stopPropagation(); setEditingQuoteId(null); setRowError(""); }} className="px-3 py-1 rounded border text-xs">Cancel</button>
             </div>
           ) : (
             <button onClick={(e) => { e.stopPropagation(); handleEditQuote(row); }} className="px-3 py-1 rounded border text-xs hover:bg-gray-100">Edit</button>
@@ -137,7 +144,7 @@ export default function QuotesPage() {
       <div className="grain" />
       <div className="page-shell max-w-5xl mx-auto px-6 py-10 space-y-10">
         <header className="space-y-3">
-          <p className="uppercase tracking-[0.4em] text-xs text-ink/60 font-code">
+          <p className="uppercase tracking-[0.4em] text-xs text-ink/70 font-code">
             Quote pipeline
           </p>
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -169,7 +176,7 @@ export default function QuotesPage() {
         <section className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
           <div className="flex flex-wrap gap-4 items-center justify-between">
             <div>
-              <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+              <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
                 รายการใบเสนอราคา
               </p>
               <h2 className="font-display text-2xl text-ink">Quote pipeline (mock)</h2>
@@ -186,7 +193,7 @@ export default function QuotesPage() {
           </div>
           <div className="flex flex-wrap gap-3 text-sm">
             <label className="flex items-center gap-2">
-              <span className="text-ink/60">ค้นหา</span>
+              <span className="text-ink/70">ค้นหา</span>
               <input
                 type="text"
                 placeholder="รหัส / ลูกค้า"
@@ -196,7 +203,7 @@ export default function QuotesPage() {
               />
             </label>
             <label className="flex items-center gap-2">
-              <span className="text-ink/60">สถานะ</span>
+              <span className="text-ink/70">สถานะ</span>
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
@@ -208,7 +215,7 @@ export default function QuotesPage() {
               </select>
             </label>
             <label className="flex items-center gap-2">
-              <span className="text-ink/60">โรงครัว</span>
+              <span className="text-ink/70">โรงครัว</span>
               <select
                 value={plantFilter}
                 onChange={(e) => setPlantFilter(e.target.value)}
@@ -221,17 +228,18 @@ export default function QuotesPage() {
             </label>
           </div>
           {searchTerm !== "" || statusFilter !== "ทั้งหมด" || plantFilter !== "ทั้งหมด" ? (
-            <p className="text-xs text-ink/60">
+            <p className="text-xs text-ink/70">
               กำลังกรอง: ค้นหา = {searchTerm || "*"} · สถานะ = {statusFilter} · โรงครัว = {plantFilter}
             </p>
           ) : null}
+          {rowError && <p className="text-sm text-ember-dark" role="alert">{rowError}</p>}
           <div className="overflow-x-auto">
             <SortableTable
               columns={columns}
               data={filteredQuotes}
               rowKey={(row) => row.id}
               defaultSort={{ key: "effectiveDate", direction: "asc" }}
-              onRowClick={(row) => setSelectedId(row.id)}
+              onRowClick={(row) => setSelected({ id: row.id, at: Date.now() })}
             />
           </div>
         </section>
@@ -240,6 +248,7 @@ export default function QuotesPage() {
           <DetailDrawer
             title="รายละเอียดใบเสนอราคา"
             subtitle={selectedQuote.id}
+            opened={selected.at}
             actions={
               <Link
                 href={`/procurement/new?quote=${encodeURIComponent(selectedQuote.id)}`}

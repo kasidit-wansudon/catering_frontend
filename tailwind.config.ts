@@ -16,6 +16,7 @@ const config: Config = {
         pine: "#0f4c3a",
         sage: "#94b49f",
         ember: "#d75f4b",
+        "ember-dark": "#a63a28", // for text on light backgrounds
         ink: "#142022",
       },
       fontFamily: {

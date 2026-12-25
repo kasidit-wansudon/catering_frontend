@@ -29,7 +29,7 @@ import {
 import { resetData, updateData, useData } from "@/data/store";
 import { CsvImport } from "@/components/ui/CsvImport";
 import { downloadCsv, toCsv } from "@/lib/csv";
-import { importRecipes, importStock, mergeBy } from "@/lib/importers";
+import { importRecipes, importStock, mergeBy, mergeStock } from "@/lib/importers";
 import type { Recipe, StockSnapshot } from "@/data/mock-dashboard";
 
 type ImportNote = { rows: number; fileName: string; timestamp: string };
@@ -80,18 +80,18 @@ const managementLinks = [
 
 const procurementStatusClass = (status: string) => {
   if (status === "คงเหลือน้อย") {
-    return "bg-ember/20 text-ember";
+    return "bg-ember/20 text-[#ffb4a6]";
   }
   if (status === "ราคาพุ่ง") {
-    return "bg-sand/50 text-pine";
+    return "bg-sand text-pine";
   }
-  return "bg-clay/30 text-ink";
+  return "bg-clay/20 text-clay";
 };
 
 const inventoryStatusClass = (status: string) => {
   if (status === "พร้อมใช้") return "bg-sage/30 text-pine";
   if (status === "เริ่มตึง") return "bg-sand/40 text-pine";
-  return "bg-ember/10 text-ember";
+  return "bg-ember/10 text-ember-dark";
 };
 
 export default function Home() {
@@ -112,7 +112,7 @@ export default function Home() {
   };
 
   const handleImportStock = (rows: StockSnapshot[], fileName: string) => {
-    updateData("stock", (current) => mergeBy("ingredient", current, rows));
+    updateData("stock", (current) => mergeStock(current, rows));
     setStockImport(importNote(rows.length, fileName));
   };
 
@@ -134,7 +134,7 @@ export default function Home() {
       <div className="page-shell max-w-6xl mx-auto px-6 py-10 space-y-10">
         <header className="space-y-6">
           <div className="flex flex-col gap-3">
-            <span className="uppercase tracking-[0.4em] text-xs text-ink/60 font-code">
+            <span className="uppercase tracking-[0.4em] text-xs text-ink/70 font-code">
               MOCK CONTROL · CATERING CONTRACTOR
             </span>
             <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
@@ -166,14 +166,14 @@ export default function Home() {
                 key={insight.title}
                 className="rounded-2xl bg-white/80 px-5 py-4 shadow-panel border border-white/60 backdrop-blur-sm"
               >
-                <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-widest text-ink/50">
+                <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-widest text-ink/70">
                   {insight.title}
                   <span
                     className={`text-xs ${insight.trend === "up"
                         ? "text-pine"
                         : insight.trend === "down"
-                          ? "text-ember"
-                          : "text-ink/50"
+                          ? "text-ember-dark"
+                          : "text-ink/70"
                       }`}
                   >
                     {insight.delta}
@@ -182,7 +182,7 @@ export default function Home() {
                 <p className="text-3xl font-display text-ink mt-2">
                   {insight.value}
                 </p>
-                <p className="text-sm text-ink/60 mt-2">{insight.note}</p>
+                <p className="text-sm text-ink/70 mt-2">{insight.note}</p>
               </div>
             ))}
           </div>
@@ -192,7 +192,7 @@ export default function Home() {
           <div className="rounded-3xl bg-white/80 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+                <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
                   แนวโน้มต้นทุนรายสัปดาห์
                 </p>
                 <h2 className="font-display text-2xl text-ink mt-1">
@@ -227,7 +227,7 @@ export default function Home() {
             </div>
           </div>
           <div className="rounded-3xl bg-white/80 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
-            <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+            <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
               สัดส่วนมื้ออาหาร
             </p>
             <div className="h-64">
@@ -255,7 +255,7 @@ export default function Home() {
                   key={kpi.label}
                   className="flex items-center justify-between text-sm"
                 >
-                  <span className="text-ink/60">{kpi.label}</span>
+                  <span className="text-ink/70">{kpi.label}</span>
                   <span className="font-semibold">{kpi.value}</span>
                 </div>
               ))}
@@ -266,7 +266,7 @@ export default function Home() {
         <section className="rounded-3xl bg-white/80 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+              <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
                 ราคาวัตถุดิบสำคัญ (บาท/กก.)
               </p>
               <h2 className="font-display text-2xl text-ink mt-1">
@@ -328,7 +328,7 @@ export default function Home() {
           <div className="rounded-3xl bg-white/80 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+                <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
                   สูตรยอดนิยม
                 </p>
                 <h2 className="font-display text-2xl text-ink mt-1">
@@ -342,10 +342,10 @@ export default function Home() {
                 ดูทั้งหมด →
               </Link>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="สูตรยอดนิยม">
               <table className="w-full text-sm text-left">
                 <thead>
-                  <tr className="text-ink/60">
+                  <tr className="text-ink/70">
                     <th className="pb-3 font-semibold">สูตรอาหาร</th>
                     <th className="pb-3 font-semibold">โรงครัว</th>
                     <th className="pb-3 font-semibold text-center">จาน/วัน</th>
@@ -361,7 +361,7 @@ export default function Home() {
                     >
                       <td className="py-3">
                         <p className="font-semibold text-ink">{recipe.name}</p>
-                        <p className="text-xs text-ink/60">{recipe.category}</p>
+                        <p className="text-xs text-ink/70">{recipe.category}</p>
                       </td>
                       <td className="py-3 text-ink/80">{recipe.factory}</td>
                       <td className="py-3 text-center text-ink font-semibold">
@@ -374,7 +374,7 @@ export default function Home() {
                         <span
                           className={`inline-flex items-center justify-center text-xs font-semibold px-3 py-1 rounded-full ${recipe.margin >= 20
                               ? "bg-sage/30 text-pine"
-                              : "bg-ember/10 text-ember"
+                              : "bg-ember/10 text-ember-dark"
                             }`}
                         >
                           {recipe.margin}%
@@ -427,7 +427,7 @@ export default function Home() {
           <div className="rounded-3xl bg-white/85 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div>
-                <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+                <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
                   Stock snapshot
                 </p>
                 <h3 className="font-display text-2xl text-ink">
@@ -435,7 +435,7 @@ export default function Home() {
                 </h3>
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <span className="text-xs font-semibold text-ink/60">
+                <span className="text-xs font-semibold text-ink/70">
                   {lowCoverageCount} รายการ &lt; 3 วัน
                 </span>
                 <Link
@@ -446,10 +446,10 @@ export default function Home() {
                 </Link>
               </div>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="สต็อกวัตถุดิบ">
               <table className="w-full text-sm text-left">
                 <thead>
-                  <tr className="text-ink/60">
+                  <tr className="text-ink/70">
                     <th className="pb-3 font-semibold">วัตถุดิบ</th>
                     <th className="pb-3 font-semibold text-center">คงเหลือ</th>
                     <th className="pb-3 font-semibold text-center">Coverage</th>
@@ -466,7 +466,7 @@ export default function Home() {
                         <p className="font-semibold text-ink">
                           {stock.ingredient}
                         </p>
-                        <p className="text-xs text-ink/60">{stock.uom}</p>
+                        <p className="text-xs text-ink/70">{stock.uom}</p>
                       </td>
                       <td className="py-3 text-center font-semibold text-ink">
                         {stock.onHand.toLocaleString()} {stock.uom}
@@ -550,7 +550,7 @@ export default function Home() {
           <div className="rounded-3xl bg-white/85 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+                <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
                   Production plan
                 </p>
                 <h3 className="font-display text-2xl text-ink">
@@ -572,7 +572,7 @@ export default function Home() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <p className="text-xs uppercase tracking-[0.3em] text-ink/50">
+                      <p className="text-xs uppercase tracking-[0.3em] text-ink/70">
                         {plan.day}
                       </p>
                       <p className="font-display text-xl text-ink">
@@ -580,7 +580,7 @@ export default function Home() {
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="text-xs uppercase tracking-[0.3em] text-ink/50">
+                      <p className="text-xs uppercase tracking-[0.3em] text-ink/70">
                         Headcount
                       </p>
                       <p className="text-2xl font-semibold text-ink">
@@ -604,7 +604,7 @@ export default function Home() {
           </div>
 
           <div className="rounded-3xl bg-white/85 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
-            <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+            <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
               หน้าจอจัดการอื่น ๆ
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -614,7 +614,7 @@ export default function Home() {
                   href={link.href}
                   className="rounded-2xl border border-ink/10 bg-white/70 p-4 hover:border-ink/40 hover:-translate-y-1 transition flex flex-col gap-2"
                 >
-                  <span className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+                  <span className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
                     {link.desc}
                   </span>
                   <p className="text-lg font-semibold text-ink">{link.title}</p>

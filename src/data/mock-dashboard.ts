@@ -11,6 +11,7 @@ export type Recipe = {
   portions: number;
   costPerPlate: number;
   margin: number;
+  description?: string;
   ingredients: RecipeIngredient[];
 };
 
@@ -19,6 +20,7 @@ export type StockSnapshot = {
   onHand: number;
   uom: string;
   coverageDays: number;
+  dailyUse?: number; // known since the first adjustment, so it survives a stock of zero
   status: "พร้อมใช้" | "เริ่มตึง" | "วิกฤต";
 };
 

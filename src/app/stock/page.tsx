@@ -3,19 +3,21 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { StockSnapshot as StockRow } from "@/data/mock-dashboard";
+import { NumberInput } from "@/components/ui/NumberInput";
 import { CsvImport } from "@/components/ui/CsvImport";
 import { updateData, useData } from "@/data/store";
 import { downloadCsv, toCsv } from "@/lib/csv";
-import { adjustStock, importStock, mergeBy } from "@/lib/importers";
+import { adjustStock, importStock, mergeStock, numberError } from "@/lib/importers";
 
 const statusBadge = (status: string) => {
   if (status === "พร้อมใช้") return "bg-sage/30 text-pine";
   if (status === "เริ่มตึง") return "bg-sand/40 text-pine";
-  return "bg-ember/10 text-ember";
+  return "bg-ember/10 text-ember-dark";
 };
 
 export default function StockPage() {
   const { stock: stockData, adjustments, factories } = useData();
+  const [rowError, setRowError] = useState("");
   const [editingItem, setEditingItem] = useState<string | null>(null);
   const [editedRows, setEditedRows] = useState<Record<string, Partial<StockRow>>>({});
   const [error, setError] = useState("");
@@ -30,25 +32,20 @@ export default function StockPage() {
 
   const handleEdit = (row: StockRow) => {
     setEditingItem(row.ingredient);
-    setEditedRows((prev) => ({ ...prev, [row.ingredient]: { ...row } }));
+    setEditedRows((prev) => ({ ...prev, [row.ingredient]: {} }));
+    setRowError("");
   };
 
-  const handleSave = (ingredient: string) => {
-    const next = editedRows[ingredient];
-    if (!next) return;
-    updateData("stock", (prev) =>
-      prev.map((row) =>
-        row.ingredient === ingredient
-          ? {
-              ...row,
-              ...next,
-              onHand: Number(next.onHand ?? row.onHand),
-              coverageDays: Number(next.coverageDays ?? row.coverageDays),
-              status: (next.status as StockRow["status"]) ?? row.status,
-            }
-          : row,
-      ),
-    );
+  const handleSave = (row: StockRow) => {
+    const { ingredient } = row;
+    const edited = editedRows[ingredient] ?? {};
+    const next = { ...row, ...edited };
+    const wrong = numberError({ "คงเหลือ": next.onHand, Coverage: next.coverageDays });
+    if (wrong) return setRowError(wrong);
+    setRowError("");
+    // New numbers by hand mean a new daily use; adjustStock() works it out from them.
+    const recount = "onHand" in edited || "coverageDays" in edited ? { dailyUse: undefined } : {};
+    updateData("stock", (prev) => prev.map((r) => (r.ingredient === ingredient ? { ...r, ...edited, ...recount } : r)));
     setEditingItem(null);
   };
 
@@ -65,11 +62,10 @@ export default function StockPage() {
       return setError("กรอกครัว วัตถุดิบ และจำนวนที่ปรับ (ไม่เป็น 0) ก่อน");
     }
     if (!row) return setError("ไม่มีวัตถุดิบนี้ในรายการสต็อก");
-    const adjusted = adjustStock(row, change);
-    if (!adjusted) return setError(`ลดได้ไม่เกินที่คงเหลือ ${row.onHand.toLocaleString()} ${row.uom}`);
+    if (!adjustStock(row, change)) return setError(`ลดได้ไม่เกินที่คงเหลือ ${row.onHand.toLocaleString()} ${row.uom}`);
 
     setError("");
-    updateData("stock", (rows) => rows.map((r) => (r.ingredient === row.ingredient ? adjusted : r)));
+    updateData("stock", (rows) => rows.map((r) => (r.ingredient === row.ingredient ? adjustStock(r, change) ?? r : r)));
     updateData("adjustments", (logs) => [
       {
         kitchen: newAdjustment.kitchen,
@@ -94,7 +90,7 @@ export default function StockPage() {
       <div className="grain" />
       <div className="page-shell max-w-6xl mx-auto px-6 py-10 space-y-10">
         <header className="space-y-3">
-          <p className="uppercase tracking-[0.4em] text-xs text-ink/60 font-code">
+          <p className="uppercase tracking-[0.4em] text-xs text-ink/70 font-code">
             Stock control
           </p>
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -125,7 +121,7 @@ export default function StockPage() {
               <CsvImport
                 title="นำเข้าสต็อก"
                 convert={importStock}
-                onImport={(rows) => updateData("stock", (current) => mergeBy("ingredient", current, rows))}
+                onImport={(rows) => updateData("stock", (current) => mergeStock(current, rows))}
                 className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition"
               />
             </div>
@@ -134,22 +130,22 @@ export default function StockPage() {
 
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
-            <p className="text-xs uppercase tracking-[0.3em] text-ink/50">จำนวนวัตถุดิบ</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-ink/70">จำนวนวัตถุดิบ</p>
             <p className="text-3xl font-display">{stockData.length}</p>
           </div>
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
-            <p className="text-xs uppercase tracking-[0.3em] text-ink/50">วัตถุดิบเสี่ยง</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-ink/70">วัตถุดิบเสี่ยง</p>
             <p className="text-3xl font-display">{lowCoverage.length}</p>
-            <p className="text-sm text-ink/60 mt-1">coverage &lt; 3 วัน</p>
+            <p className="text-sm text-ink/70 mt-1">coverage &lt; 3 วัน</p>
           </div>
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
-            <p className="text-xs uppercase tracking-[0.3em] text-ink/50">log ปรับล่าสุด</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-ink/70">log ปรับล่าสุด</p>
             <p className="text-3xl font-display">{adjustments.length}</p>
           </div>
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
-            <p className="text-xs uppercase tracking-[0.3em] text-ink/50">Mock data</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-ink/70">Mock data</p>
             <p className="text-3xl font-display">100%</p>
-            <p className="text-sm text-ink/60 mt-1">ยังไม่เชื่อม Odoo</p>
+            <p className="text-sm text-ink/70 mt-1">ยังไม่เชื่อม Odoo</p>
           </div>
         </section>
 
@@ -157,16 +153,17 @@ export default function StockPage() {
           <div className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div>
-                <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
+                <p className="text-xs uppercase tracking-[0.4em] text-ink/70 font-semibold">
                   รายการสต็อก
                 </p>
                 <h2 className="font-display text-2xl text-ink">Stock overview</h2>
               </div>
             </div>
+            {rowError && <p className="text-sm text-ember-dark" role="alert">{rowError}</p>}
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
                 <thead>
-                  <tr className="text-ink/60">
+                  <tr className="text-ink/70">
                     <th className="pb-3 font-semibold">วัตถุดิบ</th>
                     <th className="pb-3 font-semibold text-center">คงเหลือ</th>
                     <th className="pb-3 font-semibold text-center">Coverage</th>
@@ -179,19 +176,19 @@ export default function StockPage() {
                     <tr key={item.ingredient} className="border-t border-ink/5 hover:bg-clay/30 transition">
                       <td className="py-3">
                         <p className="font-semibold text-ink">{item.ingredient}</p>
-                        <p className="text-xs text-ink/60">{item.uom}</p>
+                        <p className="text-xs text-ink/70">{item.uom}</p>
                       </td>
                       <td className="py-3 text-center text-ink font-semibold">
                         {editingItem === item.ingredient ? (
-                          <input
-                            type="number"
+                          <NumberInput
+                            label={`คงเหลือ ${item.ingredient}`}
                             value={editedRows[item.ingredient]?.onHand ?? item.onHand}
-                            onChange={(e) =>
+                            onChange={(onHand) =>
                               setEditedRows((prev) => ({
                                 ...prev,
                                 [item.ingredient]: {
                                   ...prev[item.ingredient],
-                                  onHand: Number(e.target.value),
+                                  onHand,
                                 },
                               }))
                             }
@@ -205,16 +202,16 @@ export default function StockPage() {
                       </td>
                       <td className="py-3 text-center text-ink font-semibold">
                         {editingItem === item.ingredient ? (
-                          <input
-                            type="number"
+                          <NumberInput
+                            label={`Coverage ${item.ingredient}`}
                             step="0.1"
                             value={editedRows[item.ingredient]?.coverageDays ?? item.coverageDays}
-                            onChange={(e) =>
+                            onChange={(coverageDays) =>
                               setEditedRows((prev) => ({
                                 ...prev,
                                 [item.ingredient]: {
                                   ...prev[item.ingredient],
-                                  coverageDays: Number(e.target.value),
+                                  coverageDays,
                                 },
                               }))
                             }
@@ -227,6 +224,7 @@ export default function StockPage() {
                       <td className="py-3 text-center">
                         {editingItem === item.ingredient ? (
                           <select
+                            aria-label={`สถานะ ${item.ingredient}`}
                             value={editedRows[item.ingredient]?.status ?? item.status}
                             onChange={(e) =>
                               setEditedRows((prev) => ({
@@ -253,13 +251,13 @@ export default function StockPage() {
                         {editingItem === item.ingredient ? (
                           <div className="flex justify-center gap-2">
                             <button
-                              onClick={() => handleSave(item.ingredient)}
+                              onClick={() => handleSave(item)}
                               className="px-3 py-1 rounded bg-pine text-white text-xs"
                             >
                               Save
                             </button>
                             <button
-                              onClick={() => setEditingItem(null)}
+                              onClick={() => { setEditingItem(null); setRowError(""); }}
                               className="px-3 py-1 rounded border text-xs"
                             >
                               Cancel
@@ -332,7 +330,7 @@ export default function StockPage() {
                   placeholder="เช่น ปรับตามใบรับเข้า mock"
                 />
               </label>
-              {error && <p className="text-sm text-ember" role="alert">{error}</p>}
+              {error && <p className="text-sm text-ember-dark" role="alert">{error}</p>}
               <button
                 type="button"
                 onClick={handleAddAdjustment}
@@ -360,13 +358,13 @@ export default function StockPage() {
               <li key={`${log.item}-${index}`} className="rounded-2xl border border-ink/10 bg-clay/40 px-4 py-3">
                 <div className="flex items-center justify-between">
                   <p className="font-semibold">{log.kitchen}</p>
-                  <span className="text-xs text-ink/60">{log.timestamp}</span>
+                  <span className="text-xs text-ink/70">{log.timestamp}</span>
                 </div>
                 <p className="text-sm text-ink mt-1">
                   {log.item} ({log.change > 0 ? "+" : ""}
                   {log.change})
                 </p>
-                <p className="text-xs text-ink/60">{log.reason}</p>
+                <p className="text-xs text-ink/70">{log.reason}</p>
               </li>
             ))}
           </ul>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { ProcurementOrder } from "@/data/mock-dashboard";
 import { updateData, useData } from "@/data/store";
@@ -20,6 +20,7 @@ function itemsOf(po: ProcurementOrder): ProcurementItemRow[] {
 
 function NewPOPageContent() {
   const router = useRouter();
+  const saved = useRef(false);
   const searchParams = useSearchParams();
   const { orders, factories, quotes } = useData();
   const existingPO = orders.find((po) => po.poNumber === searchParams.get("po"));
@@ -47,6 +48,8 @@ function NewPOPageContent() {
     items: ProcurementItemRow[];
     totalAmount: number;
   }) => {
+    if (saved.current) return; // the second click of a double click
+    saved.current = true;
     updateData("orders", (rows) =>
       mergeBy("poNumber", rows, [
         {
