@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseCsv, toCsv } from "@/lib/csv";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -63,4 +64,12 @@ it("dates are shown in Thai, other text stays", () => {
   expect(formatDate("2026-01-15")).toBe("15 ม.ค. 2026");
   expect(formatDateTime("2025-12-24T05:00")).toBe("24 ธ.ค. 05:00 น.");
   expect(formatDate("Q1")).toBe("Q1");
+});
+
+describe("styles", () => {
+  it("draw drop-downs ourselves, not the way Safari and Firefox do", () => {
+    const rule = readFileSync("src/app/globals.css", "utf8").match(/^select[^{]*\{([^}]*)\}/m)?.[1];
+    expect(rule).toContain("appearance: none");
+    expect(rule).toContain("background: #fff");
+  });
 });
