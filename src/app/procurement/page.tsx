@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { procurementOrders, stockAdjustments } from "@/data/mock-dashboard";
+import type { ProcurementOrder } from "@/data/mock-dashboard";
 import {
   Bar,
   BarChart,
@@ -11,10 +11,14 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { SortableTable, Column } from "@/components/ui/SortableTable";
 import { DetailDrawer } from "@/components/ui/DetailDrawer";
-import React from "react";
+import { CsvImport } from "@/components/ui/CsvImport";
+import { updateData, useData } from "@/data/store";
+import { downloadCsv, toCsv } from "@/lib/csv";
+import { formatDateTime } from "@/lib/format";
+import { importOrders, mergeBy } from "@/lib/importers";
 
 const statusChip = (status: string) => {
   if (status === "รับเข้าแล้ว") return "bg-sage/30 text-pine";
@@ -22,99 +26,43 @@ const statusChip = (status: string) => {
   return "bg-ember/10 text-ember";
 };
 
-const totalValue = procurementOrders.reduce((sum, po) => sum + po.total, 0);
-const statusSummary = procurementOrders.reduce<Record<string, number>>(
-  (acc, po) => {
-    acc[po.status] = (acc[po.status] || 0) + 1;
-    return acc;
-  },
-  {},
-);
-const supplierTotals = Object.entries(
-  procurementOrders.reduce<Record<string, number>>((acc, po) => {
-    acc[po.supplier] = (acc[po.supplier] || 0) + po.total;
-    return acc;
-
-  }, {}),
-).map(([supplier, total]) => ({ supplier, total }));
-
-const supplierOptions = ["ทั้งหมด", ...procurementOrders.map((po) => po.supplier)];
 const statusOptions = ["ทั้งหมด", "รออนุมัติ", "สั่งซื้อแล้ว", "รับเข้าแล้ว"];
 
-const downloadCsv = (rows: string[], fileName: string) => {
-  const csvContent = "\uFEFF" + rows.join("\n");
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.click();
-  URL.revokeObjectURL(url);
-};
+const escapeHtml = (value: string) =>
+  value.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
 
 export default function ProcurementPage() {
-  const handleExportProcurement = () => {
-    const headers = ["poNumber", "supplier", "itemSummary", "eta", "status", "total"];
-    const rows = [
-      headers.join(","),
-      ...procurementOrders.map(po => [
-        po.poNumber,
-        po.supplier,
-        po.itemSummary,
-        po.eta,
-        po.status,
-        po.total,
-      ].join(",")),
-    ];
-    downloadCsv(rows, "procurement_orders.csv");
-  };
-  const [selectedPo, setSelectedPo] = useState<
-    (typeof procurementOrders)[number] | null
-  >(procurementOrders[0] ?? null);
+  const { orders: procurementOrders, adjustments: stockAdjustments } = useData();
+  const totalValue = procurementOrders.reduce((sum, po) => sum + po.total, 0);
+  const countStatus = (status: ProcurementOrder["status"]) =>
+    procurementOrders.filter((po) => po.status === status).length;
+  const supplierTotals = Object.entries(
+    procurementOrders.reduce<Record<string, number>>((acc, po) => {
+      acc[po.supplier] = (acc[po.supplier] || 0) + po.total;
+      return acc;
+    }, {}),
+  ).map(([supplier, total]) => ({ supplier, total }));
+  const supplierOptions = ["ทั้งหมด", ...new Set(procurementOrders.map((po) => po.supplier))];
+
+  const handleExportProcurement = () =>
+    downloadCsv(
+      "procurement_orders.csv",
+      toCsv(["poNumber", "supplier", "itemSummary", "eta", "status", "total"], procurementOrders),
+    );
+  const [selectedNumber, setSelectedNumber] = useState("");
+  const selectedPo = procurementOrders.find((po) => po.poNumber === selectedNumber) ?? procurementOrders[0];
   const [supplierFilter, setSupplierFilter] = useState("ทั้งหมด");
   const [statusFilter, setStatusFilter] = useState("ทั้งหมด");
   const [searchTerm, setSearchTerm] = useState("");
 
-  const procurementInputRef = useRef<HTMLInputElement>(null);
-  const [procurementCsvPreview, setProcurementCsvPreview] = useState<Record<string, string>[]>([]);
-  const [showProcurementPreview, setShowProcurementPreview] = useState(false);
-
-  const handleProcurementCsvUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = e.target?.result as string;
-      const lines = text.split(/\r?\n/).filter(line => line.trim());
-      if (lines.length < 2) return;
-      const headers = lines[0].split(',').map(h => h.trim());
-      const data = lines.slice(1).map(line => {
-        const values = line.split(',').map(v => v.trim());
-        const obj: Record<string, string> = {};
-        headers.forEach((h, i) => obj[h] = values[i] || '');
-        return obj;
-      });
-      setProcurementCsvPreview(data);
-      setShowProcurementPreview(true);
-    };
-    reader.readAsText(file);
-    event.target.value = '';
-  };
-
-  const handleConfirmProcurementUpload = async () => {
-    console.log('Uploading procurement', procurementCsvPreview);
-    setShowProcurementPreview(false);
-  };
-
-  const handlePrint = useCallback((po: (typeof procurementOrders)[number]) => {
-    if (typeof window === "undefined") return;
+  const handlePrint = (po: ProcurementOrder) => {
     const printWindow = window.open("", "_blank", "width=900,height=700");
     if (!printWindow) return;
     const doc = printWindow.document;
     doc.write(`
       <html>
         <head>
-          <title>PO ${po.poNumber}</title>
+          <title>PO ${escapeHtml(po.poNumber)}</title>
           <style>
             body { font-family: Arial, sans-serif; padding: 32px; color: #142022; }
             h1 { font-size: 24px; margin-bottom: 8px; }
@@ -125,13 +73,13 @@ export default function ProcurementPage() {
           </style>
         </head>
         <body>
-          <h1>Purchase Order ${po.poNumber}</h1>
-          <div class="meta">Supplier: ${po.supplier}</div>
-          <div class="meta">ETA: ${po.eta}</div>
+          <h1>Purchase Order ${escapeHtml(po.poNumber)}</h1>
+          <div class="meta">Supplier: ${escapeHtml(po.supplier)}</div>
+          <div class="meta">ETA: ${escapeHtml(formatDateTime(po.eta))}</div>
           <div class="meta">Status: ${po.status}</div>
           <div class="section">
             <strong>Summary</strong>
-            <p>${po.itemSummary}</p>
+            <p>${escapeHtml(po.itemSummary)}</p>
             <p>Total: ฿${po.total.toLocaleString()}</p>
           </div>
           <footer class="section meta">
@@ -143,8 +91,8 @@ export default function ProcurementPage() {
     doc.close();
     printWindow.focus();
     printWindow.print();
-    setTimeout(() => printWindow.close(), 300);
-  }, []);
+    printWindow.close();
+  };
 
   const filteredOrders = useMemo(() => {
     return procurementOrders.filter((po) => {
@@ -157,9 +105,9 @@ export default function ProcurementPage() {
         po.poNumber.toLowerCase().includes(searchTerm.toLowerCase());
       return supplierOk && statusOk && searchOk;
     });
-  }, [supplierFilter, statusFilter, searchTerm]);
+  }, [procurementOrders, supplierFilter, statusFilter, searchTerm]);
 
-  const procurementColumns: Column<typeof procurementOrders[number]>[] = [
+  const procurementColumns: Column<ProcurementOrder>[] = [
     {
       key: "poNumber",
       label: "PO Number",
@@ -178,6 +126,7 @@ export default function ProcurementPage() {
       key: "eta",
       label: "ETA",
       sortable: true,
+      render: (row) => formatDateTime(row.eta),
     },
     {
       key: "status",
@@ -203,7 +152,7 @@ export default function ProcurementPage() {
       render: (row) => (
         <div className="flex gap-2 justify-center">
           <Link
-            href={`/procurement/new?po=${row.poNumber}`}
+            href={`/procurement/new?po=${encodeURIComponent(row.poNumber)}`}
             className="px-3 py-1 rounded-full border border-ink/20 hover:bg-ink/5 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
@@ -242,13 +191,16 @@ export default function ProcurementPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
+              <Link href="/" className="text-sm rounded-full border border-ink/20 px-4 py-2 hover:bg-ink/5">
+                ← หน้าแรก
+              </Link>
               <Link
                 href="/procurement/new"
                 className="rounded-full bg-ink text-clay px-5 py-3 text-sm font-semibold tracking-wide shadow-panel hover:-translate-y-0.5 transition"
               >
                 + สร้าง PO ใหม่
               </Link>
-              <button className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition">
+              <button onClick={handleExportProcurement} className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition">
                 Export รายงาน
               </button>
             </div>
@@ -269,13 +221,13 @@ export default function ProcurementPage() {
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
             <p className="text-xs uppercase tracking-[0.3em] text-ink/50">PO รออนุมัติ</p>
             <p className="text-3xl font-display">
-              {statusSummary["รออนุมัติ"] ?? 0}
+              {countStatus("รออนุมัติ")}
             </p>
           </div>
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
             <p className="text-xs uppercase tracking-[0.3em] text-ink/50">PO รับเข้าแล้ว</p>
             <p className="text-3xl font-display">
-              {statusSummary["รับเข้าแล้ว"] ?? 0}
+              {countStatus("รับเข้าแล้ว")}
             </p>
           </div>
         </section>
@@ -295,9 +247,9 @@ export default function ProcurementPage() {
               <BarChart data={supplierTotals}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E6D0B180" />
                 <XAxis dataKey="supplier" />
-                <YAxis />
+                <YAxis width={70} />
                 <Tooltip
-                  formatter={(value: any) =>
+                  formatter={(value) =>
                     `฿${Number(value ?? 0).toLocaleString()}`
                   }
                 />
@@ -308,7 +260,7 @@ export default function ProcurementPage() {
         </section>
 
         <section className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap gap-4 items-center justify-between">
             <div>
               <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
                 รายการ PO
@@ -322,20 +274,13 @@ export default function ProcurementPage() {
               >
                 Export CSV
               </button>
-              <button
-                onClick={() => procurementInputRef.current?.click()}
+              <CsvImport
+                title="นำเข้าใบสั่งซื้อ"
+                convert={importOrders}
+                onImport={(rows) => updateData("orders", (current) => mergeBy("poNumber", current, rows))}
                 className="text-sm font-semibold text-pine hover:text-ink transition"
-              >
-                Import CSV
-              </button>
+              />
             </div>
-            <input
-              ref={procurementInputRef}
-              type="file"
-              accept=".csv"
-              className="hidden"
-              onChange={handleProcurementCsvUpload}
-            />
           </div>
           <div className="flex flex-wrap gap-3 text-sm">
             <label className="flex items-center gap-2">
@@ -388,7 +333,7 @@ export default function ProcurementPage() {
               data={filteredOrders}
               rowKey={(row) => row.poNumber}
               defaultSort={{ key: "poNumber", direction: "asc" }}
-              onRowClick={(row) => setSelectedPo(row)}
+              onRowClick={(row) => setSelectedNumber(row.poNumber)}
             />
           </div>
         </section>
@@ -397,11 +342,11 @@ export default function ProcurementPage() {
           <section className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
             <DetailDrawer
               title="รายละเอียด PO"
-              subtitle={selectedPo!.poNumber}
+              subtitle={selectedPo.poNumber}
               actions={
                 <button
                   className="rounded-full bg-ink text-clay px-4 py-2 text-sm font-semibold shadow-panel"
-                  onClick={() => handlePrint(selectedPo!)}
+                  onClick={() => handlePrint(selectedPo)}
                 >
                   Print PDF
                 </button>
@@ -409,20 +354,20 @@ export default function ProcurementPage() {
             >
               <div className="grid gap-3 text-sm text-ink/80">
                 <p>
-                  <span className="font-semibold">Supplier:</span> {selectedPo!.supplier}
+                  <span className="font-semibold">Supplier:</span> {selectedPo.supplier}
                 </p>
                 <p>
-                  <span className="font-semibold">สถานะ:</span> {selectedPo!.status}
+                  <span className="font-semibold">สถานะ:</span> {selectedPo.status}
                 </p>
                 <p>
-                  <span className="font-semibold">ETA:</span> {selectedPo!.eta}
+                  <span className="font-semibold">ETA:</span> {formatDateTime(selectedPo.eta)}
                 </p>
                 <p>
-                  <span className="font-semibold">สรุปรายการ:</span> {selectedPo!.itemSummary}
+                  <span className="font-semibold">สรุปรายการ:</span> {selectedPo.itemSummary}
                 </p>
                 <p>
                   <span className="font-semibold">ยอดรวม:</span>{" "}
-                  ฿{selectedPo!.total.toLocaleString()}
+                  ฿{selectedPo.total.toLocaleString()}
                 </p>
               </div>
             </DetailDrawer>
@@ -465,38 +410,6 @@ export default function ProcurementPage() {
         </section>
       </div>
 
-      {showProcurementPreview && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-5xl max-h-[80vh] overflow-auto">
-            <h2 className="font-display text-2xl mb-4">Preview Procurement CSV Upload</h2>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse">
-                <thead>
-                  <tr className="border-b">
-                    {Object.keys(procurementCsvPreview[0] || {}).map(key => <th key={key} className="pb-2 text-left font-semibold">{key}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {procurementCsvPreview.slice(0, 10).map((row, i) => (
-                    <tr key={i} className="border-b border-gray-200">
-                      {Object.values(row).map((val, j) => <td key={j} className="py-2 px-1">{String(val)}</td>)}
-                    </tr>
-                  ))}
-                  {procurementCsvPreview.length > 10 && <tr><td colSpan={Object.keys(procurementCsvPreview[0] || {}).length} className="py-2 text-center text-gray-500">... and {procurementCsvPreview.length - 10} more rows</td></tr>}
-                </tbody>
-              </table>
-            </div>
-            <div className="mt-6 flex gap-4 justify-end">
-              <button onClick={() => setShowProcurementPreview(false)} className="px-6 py-2 border border-gray-300 rounded-full hover:bg-gray-50 transition">
-                Cancel
-              </button>
-              <button onClick={handleConfirmProcurementUpload} className="px-6 py-2 bg-green-600 text-white rounded-full hover:bg-green-700 transition">
-                Confirm Upload
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,7 +1,6 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Sora, Space_Grotesk, Space_Mono } from "next/font/google";
 import "./globals.css";
-import { DataProvider } from "@/context/DataContext";
 
 const sora = Sora({
   subsets: ["latin"],
@@ -24,7 +23,7 @@ const spaceMono = Space_Mono({
   display: "swap",
 });
 
-const siteUrl = "https://catering-frontend.vercel.app";
+const siteUrl = "https://stock.kasidit-wans.com";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -33,12 +32,11 @@ export const metadata: Metadata = {
     template: "%s · Catering Control Tower",
   },
   description:
-    "ศูนย์ควบคุมการผลิตอาหารโรงงาน mock UI สำหรับบริหารสูตรวัตถุดิบ ต้นทุน จัดซื้อ ใบเสนอราคา และสต็อก พร้อมรองรับการเชื่อมต่อ Odoo.",
+    "ศูนย์ควบคุมการผลิตอาหารโรงงาน mock UI สำหรับบริหารสูตรวัตถุดิบ ต้นทุน จัดซื้อ ใบเสนอราคา และสต็อก (ข้อมูลตัวอย่าง)",
   keywords: [
     "catering dashboard",
     "โรงอาหารโรงงาน",
     "mock data",
-    "Odoo integration",
     "industrial kitchen monitoring",
   ],
   authors: [{ name: "Catering Ops Demo" }],
@@ -50,7 +48,7 @@ export const metadata: Metadata = {
     url: siteUrl,
     title: "Catering Control Tower · โรงอาหารโรงงาน mock dashboard",
     description:
-      "แดชบอร์ด mock สำหรับควบคุมสูตรการผลิต ต้นทุน ใบเสนอราคา และสต็อก พร้อมต่อยอดเชื่อมต่อ Odoo.",
+      "แดชบอร์ด mock สำหรับควบคุมสูตรการผลิต ต้นทุน ใบเสนอราคา และสต็อก",
     siteName: "Catering Control Tower",
     images: [
       {
@@ -69,12 +67,12 @@ export const metadata: Metadata = {
       "Mock dashboard สำหรับ contractor โรงอาหาร คุมสูตร ต้นทุน ใบเสนอราคา และสต็อกครบวงจร.",
     images: ["/og-cover.png"],
   },
-  themeColor: "#0F4C3A",
-  manifest: "/site.webmanifest",
   alternates: {
     canonical: siteUrl,
   },
 };
+
+export const viewport: Viewport = { themeColor: "#0F4C3A" };
 
 export default function RootLayout({
   children,
@@ -86,9 +84,7 @@ export default function RootLayout({
       <body
         className={`${sora.variable} ${spaceGrotesk.variable} ${spaceMono.variable} antialiased`}
       >
-        <DataProvider>
-          {children}
-        </DataProvider>
+        {children}
       </body>
     </html>
   );

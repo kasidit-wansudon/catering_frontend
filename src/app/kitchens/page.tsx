@@ -1,19 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { factories } from "@/data/mock-dashboard";
 import type { FactoryProfile } from "@/data/mock-dashboard";
-import { useMemo, useRef, useState } from "react";
+import { useState } from "react";
+import { CsvImport } from "@/components/ui/CsvImport";
+import { updateData, useData } from "@/data/store";
+import { downloadCsv, toCsv } from "@/lib/csv";
+import { FACTORY_STATUS as statusOptions, importFactories, mergeBy } from "@/lib/importers";
 
 type DraftKitchen = Omit<FactoryProfile, "capacityPerDay" | "activeContracts"> & {
   capacityPerDay: number | string;
   activeContracts: number | string;
 };
 
-const statusOptions: FactoryProfile["status"][] = ["พร้อมใช้งาน", "ระหว่างซ่อมบำรุง", "กำลังขยาย"];
-
 export default function KitchensPage() {
-  const [kitchenData, setKitchenData] = useState<FactoryProfile[]>([...factories]);
+  const { factories: kitchenData } = useData();
+  const [error, setError] = useState("");
   const [editingKitchen, setEditingKitchen] = useState<string | null>(null);
   const [editedData, setEditedData] = useState<Record<string, Partial<FactoryProfile>>>({});
 
@@ -26,84 +28,15 @@ export default function KitchensPage() {
     status: "พร้อมใช้งาน",
   });
 
-  const [showCsvPreview, setShowCsvPreview] = useState(false);
-  const [csvPreview, setCsvPreview] = useState<Record<string, string>[]>([]);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const overallCapacity = useMemo(
-    () => kitchenData.reduce((sum, k) => sum + k.capacityPerDay, 0),
-    [kitchenData],
-  );
+  const overallCapacity = kitchenData.reduce((sum, k) => sum + k.capacityPerDay, 0);
 
   const availableKitchens = kitchenData.filter((k) => k.status === "พร้อมใช้งาน").length;
 
-  const downloadCsv = () => {
-    const headers = ["name", "location", "capacityPerDay", "activeContracts", "kitchenLead", "status"];
-    const rows = [
-      headers.join(","),
-      ...kitchenData.map((k) =>
-        [
-          k.name,
-          k.location,
-          k.capacityPerDay,
-          k.activeContracts,
-          k.kitchenLead,
-          k.status,
-        ].join(","),
-      ),
-    ];
-    const csvContent = "\uFEFF" + rows.join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "destination-kitchens.csv";
-    anchor.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleCsvUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = (e.target?.result as string) ?? "";
-      const lines = text.split(/\r?\n/).filter((line) => line.trim());
-      if (lines.length < 2) return;
-      const headers = lines[0].split(",").map((h) => h.trim());
-      const data = lines.slice(1).map((line) => {
-        const values = line.split(",").map((v) => v.trim());
-        const obj: Record<string, string> = {};
-        headers.forEach((h, i) => {
-          obj[h] = values[i] ?? "";
-        });
-        return obj;
-      });
-      setCsvPreview(data);
-      setShowCsvPreview(true);
-    };
-    reader.readAsText(file);
-    event.target.value = "";
-  };
-
-  const confirmCsvUpload = () => {
-    const mapped: FactoryProfile[] = csvPreview
-      .map((row) => ({
-        name: row["name"] || "-",
-        location: row["location"] || "-",
-        capacityPerDay: Number(row["capacityPerDay"]) || 0,
-        activeContracts: Number(row["activeContracts"]) || 0,
-        kitchenLead: row["kitchenLead"] || "-",
-        status: (statusOptions.includes(row["status"] as FactoryProfile["status"])
-          ? row["status"]
-          : "พร้อมใช้งาน") as FactoryProfile["status"],
-      }))
-      .filter((row) => row.name !== "-");
-    if (mapped.length > 0) {
-      setKitchenData(mapped);
-    }
-    setShowCsvPreview(false);
-  };
+  const handleExport = () =>
+    downloadCsv(
+      "destination-kitchens.csv",
+      toCsv(["name", "location", "capacityPerDay", "activeContracts", "kitchenLead", "status"], kitchenData),
+    );
 
   const handleEdit = (kitchen: FactoryProfile) => {
     setEditingKitchen(kitchen.name);
@@ -111,7 +44,7 @@ export default function KitchensPage() {
   };
 
   const handleSave = (name: string) => {
-    setKitchenData((prev) =>
+    updateData("factories", (prev) =>
       prev.map((k) =>
         k.name === name
           ? {
@@ -128,21 +61,24 @@ export default function KitchensPage() {
 
   const handleDelete = (name: string) => {
     if (confirm(`ต้องการลบครัว "${name}" ใช่หรือไม่?`)) {
-      setKitchenData((prev) => prev.filter((k) => k.name !== name));
+      updateData("factories", (prev) => prev.filter((k) => k.name !== name));
     }
   };
 
   const handleAddKitchen = () => {
-    if (!newKitchen.name || !newKitchen.location) return;
+    const name = newKitchen.name.trim();
+    if (!name || !newKitchen.location.trim()) return setError("กรอกชื่อครัวและสถานที่ก่อน");
+    if (kitchenData.some((k) => k.name === name)) return setError("มีครัวชื่อนี้อยู่แล้ว");
+    setError("");
     const kitchen: FactoryProfile = {
-      name: newKitchen.name,
+      name,
       location: newKitchen.location,
       capacityPerDay: Number(newKitchen.capacityPerDay) || 0,
       activeContracts: Number(newKitchen.activeContracts) || 0,
       kitchenLead: newKitchen.kitchenLead || "-",
       status: newKitchen.status as FactoryProfile["status"],
     };
-    setKitchenData((prev) => [kitchen, ...prev]);
+    updateData("factories", (prev) => [kitchen, ...prev]);
     setNewKitchen({
       name: "",
       location: "",
@@ -164,29 +100,31 @@ export default function KitchensPage() {
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div>
               <h1 className="font-display text-4xl sm:text-5xl text-ink tracking-tight">
-                จัดการครัวปลายทางและ plant mock
+                จัดการครัวปลายทาง
               </h1>
               <p className="text-ink/70 max-w-3xl mt-2">
                 เพิ่ม/แก้ไขครัวปลายทางที่ใช้ในการจัดซื้อ พร้อมดูภาพรวมกำลังการผลิต
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
+              <Link href="/" className="text-sm rounded-full border border-ink/20 px-4 py-2 hover:bg-ink/5">
+                ← หน้าแรก
+              </Link>
               <Link href="/procurement" className="text-sm rounded-full border border-ink/20 px-4 py-2 hover:bg-ink/5">
                 ← กลับหน้าจัดซื้อ
               </Link>
               <button
                 className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition"
-                onClick={downloadCsv}
+                onClick={handleExport}
               >
                 Export รายชื่อ
               </button>
-              <button
+              <CsvImport
+                title="นำเข้าครัวปลายทาง"
+                convert={importFactories}
+                onImport={(rows) => updateData("factories", (current) => mergeBy("name", current, rows))}
                 className="rounded-full bg-ink text-clay px-5 py-3 text-sm font-semibold tracking-wide shadow-panel hover:-translate-y-0.5 transition"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                Import CSV
-              </button>
-              <input ref={fileInputRef} type="file" className="hidden" accept=".csv" onChange={handleCsvUpload} />
+              />
             </div>
           </div>
         </header>
@@ -452,67 +390,13 @@ export default function KitchensPage() {
               >
                 + เพิ่มครัวเข้ารายการ
               </button>
-              <p className="text-xs text-ink/60">* ข้อมูล mock ยังไม่บันทึกลงระบบจริง</p>
+              {error && <p className="text-sm text-ember" role="alert">{error}</p>}
+              <p className="text-xs text-ink/60">* ข้อมูล mock เก็บไว้ในเบราว์เซอร์นี้เท่านั้น</p>
             </div>
           </aside>
         </section>
       </div>
 
-      {showCsvPreview && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-5xl max-h-[80vh] overflow-auto">
-            <h2 className="font-display text-2xl mb-4">Preview Kitchen CSV Upload</h2>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse">
-                <thead>
-                  <tr className="border-b">
-                    {Object.keys(csvPreview[0] || {}).map((key) => (
-                      <th key={key} className="pb-2 text-left font-semibold">
-                        {key}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {csvPreview.slice(0, 10).map((row, i) => (
-                    <tr key={i} className="border-b border-gray-200">
-                      {Object.values(row).map((val, j) => (
-                        <td key={j} className="py-2 px-1">
-                          {String(val)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                  {csvPreview.length > 10 && (
-                    <tr>
-                      <td
-                        colSpan={Object.keys(csvPreview[0] || {}).length}
-                        className="py-2 text-center text-gray-500"
-                      >
-                        ... and {csvPreview.length - 10} more rows
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-            <div className="mt-6 flex gap-4 justify-end">
-              <button
-                onClick={() => setShowCsvPreview(false)}
-                className="px-6 py-2 border border-gray-300 rounded-full hover:bg-gray-50 transition"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={confirmCsvUpload}
-                className="px-6 py-2 bg-green-600 text-white rounded-full hover:bg-green-700 transition"
-              >
-                Confirm Upload
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

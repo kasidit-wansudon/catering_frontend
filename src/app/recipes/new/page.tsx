@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { factories, stockLevels } from "@/data/mock-dashboard";
+import { useRouter } from "next/navigation";
+import { updateData, useData } from "@/data/store";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type IngredientDraft = {
@@ -12,6 +13,9 @@ type IngredientDraft = {
 };
 
 export default function NewRecipePage() {
+  const router = useRouter();
+  const { factories, recipes, stock: stockLevels } = useData();
+  const [error, setError] = useState("");
   const [form, setForm] = useState({
     name: "",
     category: "อาหารกลางวัน",
@@ -21,7 +25,7 @@ export default function NewRecipePage() {
     margin: 20,
     description: "",
   });
-  const ingredientIdRef = useRef(0);
+  const ingredientIdRef = useRef(2);
   const createIngredientDraft = (
     overrides?: Partial<Omit<IngredientDraft, "id">>,
   ): IngredientDraft => ({
@@ -31,13 +35,13 @@ export default function NewRecipePage() {
     uom: "กก.",
     ...overrides,
   });
-  const [ingredients, setIngredients] = useState<IngredientDraft[]>(() => [
-    createIngredientDraft({ name: "เนื้ออกไก่", quantity: 20 }),
-    createIngredientDraft({ name: "ใบกะเพรา", quantity: 5 }),
+  const [ingredients, setIngredients] = useState<IngredientDraft[]>([
+    { id: "ingredient-0", name: "เนื้ออกไก่", quantity: 20, uom: "กก." },
+    { id: "ingredient-1", name: "ใบกะเพรา", quantity: 5, uom: "กก." },
   ]);
   const ingredientOptions = useMemo(
     () => Array.from(new Set(stockLevels.map((item) => item.ingredient))),
-    [],
+    [stockLevels],
   );
   const ingredientRefs = useRef<HTMLInputElement[]>([]);
   const [openSuggestionIndex, setOpenSuggestionIndex] = useState<number | null>(null);
@@ -80,6 +84,28 @@ export default function NewRecipePage() {
     ingredientRefs.current.splice(index, 1);
     setIngredients((prev) => prev.filter((_, i) => i !== index));
     setOpenSuggestionIndex((prev) => (prev === index ? null : prev));
+  };
+
+  const handleSave = () => {
+    const name = form.name.trim();
+    if (!name) return setError("ใส่ชื่อสูตรก่อน");
+    if (recipes.some((r) => r.name === name)) return setError("มีสูตรชื่อนี้อยู่แล้ว");
+    if (!(form.portions > 0) || !(form.costPerPlate > 0)) return setError("จำนวนจานและต้นทุนต้องมากกว่า 0");
+    updateData("recipes", (rows) => [
+      ...rows,
+      {
+        name,
+        category: form.category,
+        factory: form.factory || factories[0]?.name || "-",
+        portions: form.portions,
+        costPerPlate: form.costPerPlate,
+        margin: form.margin,
+        ingredients: ingredients
+          .filter((i) => i.name.trim() && i.quantity > 0)
+          .map(({ name: ingredient, quantity, uom }) => ({ name: ingredient.trim(), quantity, uom })),
+      },
+    ]);
+    router.push("/recipes");
   };
 
   const getSuggestions = useCallback(
@@ -142,8 +168,7 @@ export default function NewRecipePage() {
                 เพิ่มสูตรอาหารใหม่
               </h1>
               <p className="text-ink/70 mt-2 max-w-2xl">
-                ฟอร์มนี้เป็น mock ไม่ได้บันทึกจริง แต่ออกแบบให้เห็น field ครบทั้งข้อมูลทั่วไป
-                ต้นทุน และสรุปผลประกอบการ
+                ข้อมูลตัวอย่าง บันทึกแล้วเก็บไว้ในเบราว์เซอร์นี้เท่านั้น
               </p>
             </div>
             <Link
@@ -156,7 +181,7 @@ export default function NewRecipePage() {
         </header>
 
         <div className="grid gap-6 ">
-          <form className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-6">
+          <form onSubmit={(e) => { e.preventDefault(); handleSave(); }} className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-6">
             <section className="space-y-4">
               <h2 className="font-display text-xl">รายละเอียดสูตร</h2>
               <div className="grid gap-4">
@@ -325,13 +350,15 @@ export default function NewRecipePage() {
             </section>
 
             <div className="flex flex-wrap gap-3">
+              {error && <p className="w-full text-sm text-ember" role="alert">{error}</p>}
               <button
                 type="button"
+                onClick={handleSave}
                 className="rounded-full bg-ink text-clay px-5 py-3 text-sm font-semibold tracking-wide shadow-panel"
               >
                 บันทึก (mock)
               </button>
-              <button className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition">
+              <button type="button" onClick={() => window.print()} className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition">
                 Export เป็น PDF
               </button>
             </div>
@@ -371,7 +398,7 @@ export default function NewRecipePage() {
                 <p className="text-clay/70">รายการวัตถุดิบ</p>
                 <ul className="text-xs space-y-1 text-clay/80">
                   {ingredients.map((item) => (
-                    <li key={`${item.name}-${item.uom}-${item.quantity}`}>
+                    <li key={item.id}>
                       - {item.name || "ไม่ระบุ"} ({item.quantity} {item.uom})
                     </li>
                   ))}
@@ -379,8 +406,7 @@ export default function NewRecipePage() {
               </div>
             </div>
             <p className="text-xs text-clay/70">
-              หมายเหตุ: ฟอร์มนี้ไม่เชื่อมต่อ backend จริง ใช้สำหรับสาธิต UX และ flow การเพิ่มสูตร
-              ก่อนเชื่อม Odoo เท่านั้น
+              หมายเหตุ: เป็นการสาธิต ไม่ได้เชื่อมต่อระบบจริง
             </p>
           </aside>
         </div>

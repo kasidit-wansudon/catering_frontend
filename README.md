@@ -1,37 +1,41 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Catering Control Tower
 
-## Getting Started
+A Thai demo of a control room for a company that cooks for factory canteens: recipes, kitchens, ingredient prices,
+quotes, purchase orders and stock. Built in December 2025 and online since March 2026 to show the screens and the flow.
 
-First, run the development server:
+Live: <https://stock.kasidit-wans.com>
+
+**It is a front-end demo.** All names, prices and customers are invented. There is no server, no login and no
+connection to Odoo or any other system. What you change is kept in your own browser; "รีเซ็ตข้อมูลตัวอย่าง" on the
+first page brings the sample data back.
+
+## What works
+
+- All pages share the same data: a new recipe, quote, order or stock adjustment shows up everywhere it is used.
+- Edit in the tables; add recipes, kitchens, quotes and orders; start an order from a quote.
+- CSV export and import on every list. Import shows a preview, updates rows it knows, adds new ones and leaves out rows
+  that are incomplete.
+- A stock adjustment recalculates the days of cover and cannot go below zero.
+- "Export PDF" opens the print dialog of the browser.
+
+The charts for weekly cost, ingredient prices and meal share, the production plan and the menu calendar are fixed sample data.
+
+## Run
+
+Node 20.9 or newer. Next.js, React, TypeScript, Tailwind CSS, Recharts.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm ci
+npm run dev     # http://localhost:3000
+npm test        # CSV, import rules, stock and numbering
+npm run lint
+npm run build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| Folder | Content |
+| --- | --- |
+| `src/data` | sample data and the store that keeps the changes |
+| `src/lib` | CSV, import rules, dates |
+| `src/app` | one folder per page |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
-# catering_frontend
+A push to `main` publishes through Vercel.

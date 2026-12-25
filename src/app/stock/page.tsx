@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
-import {
-  stockAdjustments as mockAdjustments,
-  stockLevels as mockStockLevels,
-} from "@/data/mock-dashboard";
-
-type StockRow = (typeof mockStockLevels)[number];
+import Link from "next/link";
+import { useState } from "react";
+import type { StockSnapshot as StockRow } from "@/data/mock-dashboard";
+import { CsvImport } from "@/components/ui/CsvImport";
+import { updateData, useData } from "@/data/store";
+import { downloadCsv, toCsv } from "@/lib/csv";
+import { adjustStock, importStock, mergeBy } from "@/lib/importers";
 
 const statusBadge = (status: string) => {
   if (status === "พร้อมใช้") return "bg-sage/30 text-pine";
@@ -14,36 +14,19 @@ const statusBadge = (status: string) => {
   return "bg-ember/10 text-ember";
 };
 
-const downloadCsv = (rows: string[], fileName: string) => {
-  const csvContent = "\uFEFF" + rows.join("\n");
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.click();
-  URL.revokeObjectURL(url);
-};
-
 export default function StockPage() {
-  const [stockData, setStockData] = useState<StockRow[]>(mockStockLevels);
+  const { stock: stockData, adjustments, factories } = useData();
   const [editingItem, setEditingItem] = useState<string | null>(null);
   const [editedRows, setEditedRows] = useState<Record<string, Partial<StockRow>>>({});
-  const [showCsvPreview, setShowCsvPreview] = useState(false);
-  const [csvPreview, setCsvPreview] = useState<Record<string, string>[]>([]);
-  const [adjustments, setAdjustments] = useState(mockAdjustments);
+  const [error, setError] = useState("");
   const [newAdjustment, setNewAdjustment] = useState({
     kitchen: "",
     item: "",
     change: "",
     reason: "",
   });
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const lowCoverage = useMemo(
-    () => stockData.filter((item) => item.coverageDays < 3),
-    [stockData],
-  );
+  const lowCoverage = stockData.filter((item) => item.coverageDays < 3);
 
   const handleEdit = (row: StockRow) => {
     setEditingItem(row.ingredient);
@@ -53,7 +36,7 @@ export default function StockPage() {
   const handleSave = (ingredient: string) => {
     const next = editedRows[ingredient];
     if (!next) return;
-    setStockData((prev) =>
+    updateData("stock", (prev) =>
       prev.map((row) =>
         row.ingredient === ingredient
           ? {
@@ -69,116 +52,42 @@ export default function StockPage() {
     setEditingItem(null);
   };
 
-  const handleCsvUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result ?? "");
-      const lines = text.split(/\r?\n/).filter((line) => line.trim());
-      if (lines.length < 2) return;
-      const headers = lines[0].split(",").map((h) => h.trim());
-      const data = lines.slice(1).map((line) => {
-        const values = line.split(",").map((v) => v.trim());
-        const obj: Record<string, string> = {};
-        headers.forEach((h, index) => {
-          obj[h] = values[index] ?? "";
-        });
-        return obj;
-      });
-      setCsvPreview(data);
-      setShowCsvPreview(true);
-    };
-    reader.readAsText(file);
-    event.target.value = "";
-  };
-
-  const handleConfirmCsv = () => {
-    const mapped: StockRow[] = csvPreview
-      .map((row) => ({
-        ingredient: row["ingredient"] || "-",
-        onHand: Number(row["onHand"]) || 0,
-        uom: row["uom"] || "หน่วย",
-        coverageDays: Number(row["coverageDays"]) || 0,
-        status: (["พร้อมใช้", "เริ่มตึง", "วิกฤต"].includes(row["status"])
-          ? row["status"]
-          : "พร้อมใช้") as StockRow["status"],
-      }))
-      .filter((row) => row.ingredient !== "-");
-    if (mapped.length > 0) {
-      setStockData(mapped);
-      setShowCsvPreview(false);
-    }
-  };
-
-  const handleExportStock = () => {
-    const headers = ["ingredient", "onHand", "uom", "coverageDays", "status"];
-    const rows = [
-      headers.join(","),
-      ...stockData.map((row) =>
-        [
-          row.ingredient,
-          row.onHand,
-          row.uom,
-          row.coverageDays,
-          row.status,
-        ].join(","),
-      ),
-    ];
-    downloadCsv(rows, `stock-levels-${Date.now()}.csv`);
-  };
-
-  const handleAddAdjustment = () => {
-    if (!newAdjustment.kitchen || !newAdjustment.item || !newAdjustment.change) {
-      return;
-    }
-    const changeValue = Number(newAdjustment.change);
-    if (Number.isNaN(changeValue)) return;
-
-    setAdjustments((prev) => [
-      {
-        kitchen: newAdjustment.kitchen,
-        item: newAdjustment.item,
-        change: changeValue,
-        reason: newAdjustment.reason || "ปรับ stock (mock)",
-        timestamp: new Date().toLocaleString("th-TH", {
-          dateStyle: "medium",
-          timeStyle: "short",
-        }),
-      },
-      ...prev,
-    ]);
-
-    setStockData((prev) =>
-      prev.map((row) =>
-        row.ingredient === newAdjustment.item
-          ? {
-              ...row,
-              onHand: Math.max(row.onHand + changeValue, 0),
-              coverageDays: Math.max(row.coverageDays + changeValue / 100, 0),
-            }
-          : row,
-      ),
+  const handleExportStock = () =>
+    downloadCsv(
+      `stock-levels-${Date.now()}.csv`,
+      toCsv(["ingredient", "onHand", "uom", "coverageDays", "status"], stockData),
     );
 
-    setNewAdjustment({
-      kitchen: "",
-      item: "",
-      change: "",
-      reason: "",
-    });
+  const handleAddAdjustment = () => {
+    const change = Number(newAdjustment.change);
+    const row = stockData.find((r) => r.ingredient === newAdjustment.item);
+    if (!newAdjustment.kitchen || !newAdjustment.item || !change) {
+      return setError("กรอกครัว วัตถุดิบ และจำนวนที่ปรับ (ไม่เป็น 0) ก่อน");
+    }
+    if (!row) return setError("ไม่มีวัตถุดิบนี้ในรายการสต็อก");
+    const adjusted = adjustStock(row, change);
+    if (!adjusted) return setError(`ลดได้ไม่เกินที่คงเหลือ ${row.onHand.toLocaleString()} ${row.uom}`);
+
+    setError("");
+    updateData("stock", (rows) => rows.map((r) => (r.ingredient === row.ingredient ? adjusted : r)));
+    updateData("adjustments", (logs) => [
+      {
+        kitchen: newAdjustment.kitchen,
+        item: row.ingredient,
+        change,
+        reason: newAdjustment.reason || "ปรับ stock (mock)",
+        timestamp: new Date().toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" }),
+      },
+      ...logs,
+    ]);
+    setNewAdjustment({ kitchen: "", item: "", change: "", reason: "" });
   };
 
-  const handleExportAdjustments = () => {
-    const headers = ["kitchen", "item", "change", "reason", "timestamp"];
-    const rows = [
-      headers.join(","),
-      ...adjustments.map((log) =>
-        [log.kitchen, log.item, log.change, log.reason, log.timestamp].join(","),
-      ),
-    ];
-    downloadCsv(rows, `stock-adjustments-${Date.now()}.csv`);
-  };
+  const handleExportAdjustments = () =>
+    downloadCsv(
+      `stock-adjustments-${Date.now()}.csv`,
+      toCsv(["kitchen", "item", "change", "reason", "timestamp"], adjustments),
+    );
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-clay/40 via-background to-white text-ink">
@@ -198,6 +107,9 @@ export default function StockPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
+              <Link href="/" className="text-sm rounded-full border border-ink/20 px-4 py-2 hover:bg-ink/5">
+                ← หน้าแรก
+              </Link>
               <button
                 className="rounded-full bg-ink text-clay px-5 py-3 text-sm font-semibold tracking-wide shadow-panel hover:-translate-y-0.5 transition"
                 onClick={() => document.getElementById("new-adjustment")?.scrollIntoView({ behavior: "smooth" })}
@@ -210,18 +122,11 @@ export default function StockPage() {
               >
                 Export สต็อก
               </button>
-              <button
+              <CsvImport
+                title="นำเข้าสต็อก"
+                convert={importStock}
+                onImport={(rows) => updateData("stock", (current) => mergeBy("ingredient", current, rows))}
                 className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                Import CSV
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv"
-                className="hidden"
-                onChange={handleCsvUpload}
               />
             </div>
           </div>
@@ -248,7 +153,7 @@ export default function StockPage() {
           </div>
         </section>
 
-        <section className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]" id="new-adjustment">
+        <section className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]">
           <div className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div>
@@ -376,8 +281,14 @@ export default function StockPage() {
             </div>
           </div>
 
-          <aside className="rounded-3xl bg-white/95 border border-white/60 shadow-panel p-6 space-y-4">
+          <aside id="new-adjustment" className="rounded-3xl bg-white/95 border border-white/60 shadow-panel p-6 space-y-4">
             <h2 className="font-display text-xl">บันทึกการปรับ stock</h2>
+            <datalist id="kitchen-names">
+              {factories.map((f) => <option key={f.name} value={f.name} />)}
+            </datalist>
+            <datalist id="ingredient-names">
+              {stockData.map((r) => <option key={r.ingredient} value={r.ingredient} />)}
+            </datalist>
             <div className="grid gap-3 text-sm">
               <label className="space-y-1">
                 <span className="text-ink/70">ครัว</span>
@@ -387,6 +298,7 @@ export default function StockPage() {
                   onChange={(e) => setNewAdjustment((prev) => ({ ...prev, kitchen: e.target.value }))}
                   className="rounded-2xl border border-ink/10 px-4 py-2 w-full"
                   placeholder="ชื่อครัว"
+                  list="kitchen-names"
                 />
               </label>
               <label className="space-y-1">
@@ -397,6 +309,7 @@ export default function StockPage() {
                   onChange={(e) => setNewAdjustment((prev) => ({ ...prev, item: e.target.value }))}
                   className="rounded-2xl border border-ink/10 px-4 py-2 w-full"
                   placeholder="เช่น เนื้ออกไก่"
+                  list="ingredient-names"
                 />
               </label>
               <label className="space-y-1">
@@ -419,6 +332,7 @@ export default function StockPage() {
                   placeholder="เช่น ปรับตามใบรับเข้า mock"
                 />
               </label>
+              {error && <p className="text-sm text-ember" role="alert">{error}</p>}
               <button
                 type="button"
                 onClick={handleAddAdjustment}
@@ -459,69 +373,6 @@ export default function StockPage() {
         </section>
       </div>
 
-      {showCsvPreview && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-5xl max-h-[80vh] overflow-auto w-full space-y-5">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-2xl">Preview Stock CSV Upload</h2>
-              <button
-                onClick={() => setShowCsvPreview(false)}
-                className="rounded-full border border-ink/20 px-4 py-2 text-sm"
-              >
-                Close
-              </button>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse">
-                <thead>
-                  <tr className="border-b">
-                    {Object.keys(csvPreview[0] || {}).map((key) => (
-                      <th key={key} className="pb-2 text-left font-semibold">
-                        {key}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {csvPreview.slice(0, 10).map((row, i) => (
-                    <tr key={i} className="border-b border-gray-200">
-                      {Object.values(row).map((val, j) => (
-                        <td key={j} className="py-2 px-1">
-                          {String(val)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                  {csvPreview.length > 10 && (
-                    <tr>
-                      <td
-                        colSpan={Object.keys(csvPreview[0] || {}).length}
-                        className="py-2 text-center text-gray-500"
-                      >
-                        ... and {csvPreview.length - 10} more rows
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex justify-end gap-4">
-              <button
-                onClick={() => setShowCsvPreview(false)}
-                className="px-6 py-2 border border-gray-300 rounded-full hover:bg-gray-50 transition"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleConfirmCsv}
-                className="px-6 py-2 bg-pine text-white rounded-full hover:bg-pine/80 transition"
-              >
-                Confirm Upload
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

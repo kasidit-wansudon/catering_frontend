@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { factories, quotes } from "@/data/mock-dashboard";
+import { useRouter } from "next/navigation";
+import { updateData, useData } from "@/data/store";
+import { nextNumber } from "@/lib/importers";
 import { useMemo, useState } from "react";
 
 const mockClients = [
@@ -12,6 +14,9 @@ const mockClients = [
 ];
 
 export default function NewQuotePage() {
+  const router = useRouter();
+  const { factories, quotes } = useData();
+  const [error, setError] = useState("");
   const [form, setForm] = useState({
     client: mockClients[0],
     plant: factories[0]?.name ?? "",
@@ -33,6 +38,25 @@ export default function NewQuotePage() {
     value: string | number | boolean,
   ) => setForm((prev) => ({ ...prev, [field]: value }));
 
+  const handleSave = () => {
+    if (!(form.mealCount > 0) || !(form.pricePerHead > 0)) return setError("จำนวนหัวและราคาต่อหัวต้องมากกว่า 0");
+    if (!form.effectiveDate) return setError("เลือกวันที่มีผลก่อน");
+    updateData("quotes", (rows) => [
+      ...rows,
+      {
+        id: nextNumber(rows.map((q) => q.id), `QT-${form.effectiveDate.slice(0, 4)}-`, 3),
+        client: form.client,
+        plant: form.plant || factories[0]?.name || "-",
+        mealCount: form.mealCount,
+        pricePerHead: form.pricePerHead,
+        status: form.status,
+        effectiveDate: form.effectiveDate,
+        note: [form.note.trim(), form.includeSnacks && "รวมชุดของว่าง/กาแฟ"].filter(Boolean).join(" · "),
+      },
+    ]);
+    router.push("/quotes");
+  };
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-clay/60 via-background to-white text-ink">
       <div className="grain" />
@@ -47,8 +71,7 @@ export default function NewQuotePage() {
                 สร้างใบเสนอราคาใหม่
               </h1>
               <p className="text-ink/70 mt-2 max-w-2xl">
-                ฟอร์มตัวอย่างสำหรับทดลองกรอกข้อมูลลูกค้า ปริมาณมื้อ ราคาต่อหัว และ option
-                เพิ่มเติม ก่อนส่งเข้าระบบจริง
+                กรอกลูกค้า ปริมาณมื้อ และราคาต่อหัว ข้อมูลตัวอย่างเก็บไว้ในเบราว์เซอร์นี้เท่านั้น
               </p>
             </div>
             <Link
@@ -61,7 +84,7 @@ export default function NewQuotePage() {
         </header>
 
         <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-          <form className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-6">
+          <form onSubmit={(e) => { e.preventDefault(); handleSave(); }} className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-6">
             <section className="space-y-4">
               <h2 className="font-display text-xl">ข้อมูลลูกค้า</h2>
               <div className="grid gap-4">
@@ -160,13 +183,15 @@ export default function NewQuotePage() {
             </section>
 
             <div className="flex flex-wrap gap-3">
+              {error && <p className="w-full text-sm text-ember" role="alert">{error}</p>}
               <button
                 type="button"
+                onClick={handleSave}
                 className="rounded-full bg-ink text-clay px-5 py-3 text-sm font-semibold tracking-wide shadow-panel"
               >
                 บันทึก (mock)
               </button>
-              <button className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition">
+              <button type="button" onClick={() => window.print()} className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition">
                 Export PDF
               </button>
             </div>
@@ -199,7 +224,7 @@ export default function NewQuotePage() {
                 <p className="text-2xl font-display">฿{form.pricePerHead.toFixed(2)}</p>
               </div>
               <div>
-                <p className="text-clay/70">รายได้คาดการณ์ (ต่อวัน)</p>
+                <p className="text-clay/70">รายได้คาดการณ์ (ต่อมื้อ)</p>
                 <p className="text-3xl font-display">
                   ฿{estimatedRevenue.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                 </p>
@@ -209,7 +234,7 @@ export default function NewQuotePage() {
                 <p className="text-lg font-semibold">{form.status}</p>
               </div>
               <p className="text-xs text-clay/70">
-                ข้อมูลนี้เป็น mock ยังไม่บันทึกหรือส่งออกไป Odoo จริง ใช้เพื่อสาธิต UX เท่านั้น
+                เป็นการสาธิต ไม่ได้ส่งออกไประบบจริง
               </p>
             </div>
           </aside>

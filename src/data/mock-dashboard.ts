@@ -95,6 +95,11 @@ export type ProcurementOrder = {
   eta: string;
   status: "รออนุมัติ" | "สั่งซื้อแล้ว" | "รับเข้าแล้ว";
   total: number;
+  // Set when the order was made or edited in the form.
+  kitchen?: string;
+  notes?: string;
+  includeQA?: boolean;
+  items?: { name: string; qty: number; uom: string; price: number }[];
 };
 
 export type StockAdjustment = {
@@ -182,7 +187,7 @@ export const stockLevels: StockSnapshot[] = [
     onHand: 120,
     uom: "กก.",
     coverageDays: 1.4,
-    status: "เริ่มตึง",
+    status: "วิกฤต",
   },
   {
     ingredient: "ข้าวหอมมะลิ",
@@ -419,7 +424,7 @@ export const quotes: QuoteRecord[] = [
     mealCount: 1400,
     pricePerHead: 78,
     status: "ส่งแล้ว",
-    effectiveDate: "15 ม.ค. 2026",
+    effectiveDate: "2026-01-15",
     note: "ต้องการเมนูสุขภาพ 60%",
   },
   {
@@ -429,7 +434,7 @@ export const quotes: QuoteRecord[] = [
     mealCount: 900,
     pricePerHead: 74,
     status: "ร่าง",
-    effectiveDate: "1 ก.พ. 2026",
+    effectiveDate: "2026-02-01",
     note: "คาดปิดดีล Q1",
   },
   {
@@ -439,7 +444,7 @@ export const quotes: QuoteRecord[] = [
     mealCount: 650,
     pricePerHead: 69,
     status: "อนุมัติ",
-    effectiveDate: "5 ม.ค. 2026",
+    effectiveDate: "2026-01-05",
     note: "รวมบริการของว่างเย็น",
   },
 ];
@@ -449,7 +454,7 @@ export const procurementOrders: ProcurementOrder[] = [
     poNumber: "PO-8249",
     supplier: "AgriPro Poultry",
     itemSummary: "เนื้ออกไก่ 900 กก.",
-    eta: "24 ธ.ค. 05:00 น.",
+    eta: "2025-12-24T05:00",
     status: "สั่งซื้อแล้ว",
     total: 70200,
   },
@@ -457,7 +462,7 @@ export const procurementOrders: ProcurementOrder[] = [
     poNumber: "PO-8251",
     supplier: "FreshHerb Co.",
     itemSummary: "กะเพราขาว 180 กก.",
-    eta: "22 ธ.ค. 04:30 น.",
+    eta: "2025-12-22T04:30",
     status: "รออนุมัติ",
     total: 19800,
   },
@@ -465,7 +470,7 @@ export const procurementOrders: ProcurementOrder[] = [
     poNumber: "PO-8253",
     supplier: "Golden Grain",
     itemSummary: "ข้าวหอมมะลิ 6 ตัน",
-    eta: "26 ธ.ค. 06:45 น.",
+    eta: "2025-12-26T06:45",
     status: "สั่งซื้อแล้ว",
     total: 198000,
   },

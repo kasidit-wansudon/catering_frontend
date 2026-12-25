@@ -1,12 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   mealShare,
-  recipes,
-  stockLevels,
   recipeSchedules,
+  type Recipe,
 } from "@/data/mock-dashboard";
 import {
   Bar,
@@ -19,24 +18,24 @@ import {
 } from "recharts";
 import { SortableTable, Column } from "@/components/ui/SortableTable";
 import { DetailDrawer } from "@/components/ui/DetailDrawer";
+import { CsvImport } from "@/components/ui/CsvImport";
+import { updateData, useData } from "@/data/store";
+import { downloadCsv, toCsv } from "@/lib/csv";
+import { formatDate } from "@/lib/format";
+import { importRecipes, mergeBy } from "@/lib/importers";
 
-const factorySummary = recipes.reduce<Record<string, number>>((acc, recipe) => {
-  acc[recipe.factory] = (acc[recipe.factory] || 0) + recipe.portions;
-  return acc;
-}, {});
-const stockRisk = stockLevels.filter((item) => item.coverageDays < 3);
-const categoryOptions = [
-  "ทั้งหมด",
-  ...Array.from(new Set(recipes.map((recipe) => recipe.category))),
-];
-const factoryOptions = [
-  "ทั้งหมด",
-  ...Array.from(new Set(recipes.map((recipe) => recipe.factory))),
-];
-type RecipeRow = (typeof recipes)[number];
+type RecipeRow = Recipe;
 type ScheduleRow = (typeof recipeSchedules)[number];
 
 export default function RecipesPage() {
+  const { recipes, stock } = useData();
+  const factorySummary = recipes.reduce<Record<string, number>>((acc, recipe) => {
+    acc[recipe.factory] = (acc[recipe.factory] || 0) + recipe.portions;
+    return acc;
+  }, {});
+  const stockRisk = stock.filter((item) => item.coverageDays < 3);
+  const categoryOptions = ["ทั้งหมด", ...new Set(recipes.map((recipe) => recipe.category))];
+  const factoryOptions = ["ทั้งหมด", ...new Set(recipes.map((recipe) => recipe.factory))];
   const [categoryFilter, setCategoryFilter] = useState("ทั้งหมด");
   const [factoryFilter, setFactoryFilter] = useState("ทั้งหมด");
   const [searchTerm, setSearchTerm] = useState("");
@@ -53,92 +52,22 @@ export default function RecipesPage() {
         searchTerm === "" || recipe.name.toLowerCase().includes(searchTerm.toLowerCase());
       return categoryOk && factoryOk && searchOk;
     });
-  }, [categoryFilter, factoryFilter, searchTerm, editingId, editedData]);
+  }, [recipes, categoryFilter, factoryFilter, searchTerm]);
 
   const handleEdit = (row: RecipeRow) => {
     setEditingId(row.name);
     setEditedData(prev => ({ ...prev, [row.name]: { ...row } }));
   };
 
-  const handleSave = async (id: string) => {
-    try {
-      const response = await fetch(`http://localhost:3000/recipe/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(editedData[id]),
-      });
-      if (response.ok) {
-        setEditingId(null);
-        // Optionally refresh data or update local state
-      } else {
-        console.error('Failed to update recipe');
-      }
-    } catch (error) {
-      console.error('Error updating recipe', error);
-    }
+  const handleSave = (name: string) => {
+    updateData("recipes", (rows) => rows.map((r) => (r.name === name ? { ...r, ...editedData[name] } : r)));
+    setEditingId(null);
   };
 
-  const handleCsvUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = e.target?.result as string;
-      const lines = text.split(/\r?\n/).filter(line => line.trim());
-      if (lines.length < 2) return;
-      const headers = lines[0].split(',').map(h => h.trim());
-      const data = lines.slice(1).map(line => {
-        const values = line.split(',').map(v => v.trim());
-        const obj: Record<string, string> = {};
-        headers.forEach((h, i) => obj[h] = values[i] || '');
-        return obj;
-      });
-      setCsvPreviewData(data);
-      setShowPreview(true);
-    };
-    reader.readAsText(file);
-    event.target.value = '';
-  };
+  const handleExportRecipes = () =>
+    downloadCsv("recipes.csv", toCsv(["name", "category", "factory", "portions", "costPerPlate", "margin"], recipes));
 
-  const handleConfirmUpload = async () => {
-    for (const row of csvPreviewData) {
-      const recipeData = {
-        name: row.name,
-        product_tmpl_id: parseInt(row.product_tmpl_id),
-        portions: parseInt(row.portions),
-        ingredients: row.ingredients ? JSON.parse(row.ingredients) : [],
-      };
-      try {
-        await fetch('http://localhost:3000/recipe', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(recipeData),
-        });
-      } catch (e) {
-        console.error('Error uploading recipe', e);
-      }
-    }
-    setShowPreview(false);
-  };
-
-  const handleExportRecipes = () => {
-    const csvContent = [
-      'name,category,factory,portions,costPerPlate,margin',
-      ...recipes.map(recipe => 
-        `${recipe.name},${recipe.category},${recipe.factory},${recipe.portions},${recipe.costPerPlate},${recipe.margin}`
-      )
-    ].join('\n');
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'recipes.csv';
-    a.click();
-    window.URL.revokeObjectURL(url);
-  };
-
-  const recipeColumns = useMemo<Column<RecipeRow>[]>(
-    () => [
+  const recipeColumns: Column<RecipeRow>[] = [
       {
         key: "name",
         label: "สูตรอาหาร",
@@ -203,10 +132,10 @@ export default function RecipesPage() {
           if (editingId === row.name) {
             return (
               <div className="flex gap-2 justify-center">
-                <button onClick={() => handleSave(row.name)} className="px-3 py-1 rounded-full bg-pine text-clay">
+                <button onClick={(e) => { e.stopPropagation(); handleSave(row.name); }} className="px-3 py-1 rounded-full bg-pine text-clay">
                   Save
                 </button>
-                <button onClick={() => setEditingId(null)} className="px-3 py-1 rounded-full border border-ink/20">
+                <button onClick={(e) => { e.stopPropagation(); setEditingId(null); }} className="px-3 py-1 rounded-full border border-ink/20">
                   Cancel
                 </button>
               </div>
@@ -214,10 +143,10 @@ export default function RecipesPage() {
           } else {
             return (
               <div className="flex gap-2 justify-center">
-                <button onClick={() => handleEdit(row)} className="px-3 py-1 rounded-full border border-ink/20 hover:bg-ink/5">
+                <button onClick={(e) => { e.stopPropagation(); handleEdit(row); }} className="px-3 py-1 rounded-full border border-ink/20 hover:bg-ink/5">
                   Edit
                 </button>
-                <button className="px-3 py-1 rounded-full border border-ink/20 hover:bg-ink/5">
+                <button onClick={(e) => { e.stopPropagation(); downloadCsv(`${row.name}.csv`, toCsv(["name", "quantity", "uom"], row.ingredients)); }} className="px-3 py-1 rounded-full border border-ink/20 hover:bg-ink/5">
                   Export
                 </button>
               </div>
@@ -225,20 +154,9 @@ export default function RecipesPage() {
           }
         },
       },
-    ],
-    [],
-  );
-  const [selectedRecipe, setSelectedRecipe] = useState<RecipeRow | null>(
-    filteredRecipes[0] ?? null,
-  );
-  useEffect(() => {
-    setSelectedRecipe((prev) => {
-      if (prev && filteredRecipes.some((r) => r.name === prev.name)) {
-        return prev;
-      }
-      return filteredRecipes[0] ?? null;
-    });
-  }, [filteredRecipes]);
+    ];
+  const [selectedName, setSelectedName] = useState("");
+  const selectedRecipe = filteredRecipes.find((r) => r.name === selectedName) ?? filteredRecipes[0] ?? null;
 
   const [scheduleFactory, setScheduleFactory] = useState("ทั้งหมด");
   const filteredSchedule = useMemo(() => {
@@ -247,16 +165,13 @@ export default function RecipesPage() {
     });
   }, [scheduleFactory]);
 
-  const csvInputRef = useRef<HTMLInputElement>(null);
-  const [csvPreviewData, setCsvPreviewData] = useState<Record<string, string>[]>([]);
-  const [showPreview, setShowPreview] = useState(false);
-
   const scheduleColumns = useMemo<Column<ScheduleRow>[]>(
     () => [
       {
         key: "date",
         label: "วันที่",
         sortable: true,
+        render: (row) => formatDate(row.date),
       },
       {
         key: "factory",
@@ -318,14 +233,15 @@ export default function RecipesPage() {
               <button onClick={handleExportRecipes} className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition">
                 Export สูตร (.csv)
               </button>
-              <button onClick={() => csvInputRef.current?.click()} className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition">
-                Upload CSV
-              </button>
+              <CsvImport
+                title="นำเข้าสูตร"
+                convert={importRecipes}
+                onImport={(rows) => updateData("recipes", (current) => mergeBy("name", current, rows, { ingredients: [] }))}
+                className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition"
+              />
             </div>
           </div>
         </header>
-
-        <input ref={csvInputRef} type="file" accept=".csv" className="hidden" onChange={handleCsvUpload} />
 
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl bg-white/80 border border-white/60 shadow-panel p-5">
@@ -343,7 +259,7 @@ export default function RecipesPage() {
             <p className="text-xs uppercase tracking-[0.3em] text-ink/50">Margin เฉลี่ย</p>
             <p className="text-3xl font-display">
               {(
-                recipes.reduce((sum, item) => sum + item.margin, 0) / recipes.length
+                recipes.reduce((sum, item) => sum + item.margin, 0) / (recipes.length || 1)
               ).toFixed(1)}%
             </p>
           </div>
@@ -383,7 +299,7 @@ export default function RecipesPage() {
         </section>
 
         <section className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap gap-4 items-center justify-between">
             <div>
               <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
                 รายการสูตร
@@ -438,7 +354,7 @@ export default function RecipesPage() {
               data={filteredRecipes}
               rowKey={(row) => row.name}
               defaultSort={{ key: "portions", direction: "desc" }}
-              onRowClick={(row) => setSelectedRecipe(row)}
+              onRowClick={(row) => setSelectedName(row.name)}
             />
           </div>
         </section>
@@ -451,6 +367,9 @@ export default function RecipesPage() {
               actions={<Link href="/procurement" className="text-sm text-pine font-semibold">สร้าง PO →</Link>}
             >
               <ul className="space-y-3">
+                {selectedRecipe.ingredients.length === 0 && (
+                  <li className="text-sm text-ink/60">ยังไม่มีรายการวัตถุดิบ</li>
+                )}
                 {selectedRecipe.ingredients.map((item) => (
                   <li
                     key={item.name}
@@ -527,7 +446,6 @@ export default function RecipesPage() {
             <h2 className="font-display text-2xl">โครงสร้างเมนู mock</h2>
             <p className="text-clay/80 text-sm">
               ข้อมูลเมนูแบ่งสัดส่วนตามมื้ออาหาร เพื่อเตรียมส่งต่อไปยังระบบแผนผลิต
-              สามารถปรับเปอร์เซ็นต์ในโหมด mock เพื่อ simulate ต้นทุนรวม
             </p>
             <div className="grid gap-3">
               {mealShare.map((slice) => (
@@ -552,38 +470,6 @@ export default function RecipesPage() {
         </section>
       </div>
 
-      {showPreview && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-5xl max-h-[80vh] overflow-auto">
-            <h2 className="font-display text-2xl mb-4">Preview CSV Upload</h2>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse">
-                <thead>
-                  <tr className="border-b">
-                    {Object.keys(csvPreviewData[0] || {}).map(key => <th key={key} className="pb-2 text-left font-semibold">{key}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {csvPreviewData.slice(0, 10).map((row, i) => (
-                    <tr key={i} className="border-b border-ink/10">
-                      {Object.values(row).map((val, j) => <td key={j} className="py-2 px-1">{String(val)}</td>)}
-                    </tr>
-                  ))}
-                  {csvPreviewData.length > 10 && <tr><td colSpan={Object.keys(csvPreviewData[0] || {}).length} className="py-2 text-center text-ink/60">... and {csvPreviewData.length - 10} more rows</td></tr>}
-                </tbody>
-              </table>
-            </div>
-            <div className="mt-6 flex gap-4 justify-end">
-              <button onClick={() => setShowPreview(false)} className="px-6 py-2 border border-ink/20 rounded-full hover:bg-ink/5 transition">
-                Cancel
-              </button>
-              <button onClick={handleConfirmUpload} className="px-6 py-2 bg-pine text-clay rounded-full hover:bg-pine/90 transition">
-                Confirm Upload
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

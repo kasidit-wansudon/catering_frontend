@@ -2,9 +2,6 @@
 
 import {
   ingredientPriceTrend,
-  priceBook,
-  recipes,
-  stockLevels,
   type PriceBookEntry,
 } from "@/data/mock-dashboard";
 import {
@@ -16,73 +13,23 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { useRef, useState } from "react";
-
-const costLeaders = [...recipes]
-  .sort((a, b) => a.costPerPlate - b.costPerPlate)
-  .slice(0, 3);
-
-const riskyItems = stockLevels.filter((item) => item.coverageDays < 3);
-
-const downloadCsv = (rows: string[], fileName: string) => {
-  const csvContent = "\uFEFF" + rows.join("\n");
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.click();
-  URL.revokeObjectURL(url);
-};
+import Link from "next/link";
+import { useState } from "react";
+import { CsvImport } from "@/components/ui/CsvImport";
+import { updateData, useData } from "@/data/store";
+import { downloadCsv, toCsv } from "@/lib/csv";
+import { importPriceBook, mergeBy } from "@/lib/importers";
 
 export default function PricingPage() {
-  const handleExportPriceBook = () => {
-    const headers = ["ingredient", "category", "avgCost", "lastWeekCost", "recommendedPrice", "variance"];
-    const rows = [
-      headers.join(","),
-      ...priceBook.map(item => [
-        item.ingredient,
-        item.category,
-        item.avgCost,
-        item.lastWeekCost,
-        item.recommendedPrice,
-        item.variance,
-      ].join(",")),
-    ];
-    downloadCsv(rows, "price_book.csv");
-  };
+  const { priceBook, recipes, stock } = useData();
+  const costLeaders = [...recipes].sort((a, b) => a.costPerPlate - b.costPerPlate).slice(0, 3);
+  const riskyItems = stock.filter((item) => item.coverageDays < 3);
 
-  const pricingInputRef = useRef<HTMLInputElement>(null);
-  const [pricingCsvPreview, setPricingCsvPreview] = useState<Record<string, string>[]>([]);
-  const [showPricingPreview, setShowPricingPreview] = useState(false);
-
-  const handlePricingCsvUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = e.target?.result as string;
-      const lines = text.split(/\r?\n/).filter(line => line.trim());
-      if (lines.length < 2) return;
-      const headers = lines[0].split(',').map(h => h.trim());
-      const data = lines.slice(1).map(line => {
-        const values = line.split(',').map(v => v.trim());
-        const obj: Record<string, string> = {};
-        headers.forEach((h, i) => obj[h] = values[i] || '');
-        return obj;
-      });
-      setPricingCsvPreview(data);
-      setShowPricingPreview(true);
-    };
-    reader.readAsText(file);
-    event.target.value = '';
-  };
-
-  const handleConfirmPricingUpload = async () => {
-    // Mock save
-    console.log('Uploading pricing', pricingCsvPreview);
-    setShowPricingPreview(false);
-  };
+  const handleExportPriceBook = () =>
+    downloadCsv(
+      "price_book.csv",
+      toCsv(["ingredient", "category", "avgCost", "lastWeekCost", "recommendedPrice", "variance"], priceBook),
+    );
 
   const [editingPricing, setEditingPricing] = useState<string | null>(null);
   const [editedPricingData, setEditedPricingData] = useState<Record<string, Partial<PriceBookEntry>>>({});
@@ -93,7 +40,7 @@ export default function PricingPage() {
   };
 
   const handleSavePricing = (ingredient: string) => {
-    console.log('Save pricing', editedPricingData[ingredient]);
+    updateData("priceBook", (rows) => rows.map((r) => (r.ingredient === ingredient ? { ...r, ...editedPricingData[ingredient] } : r)));
     setEditingPricing(null);
   };
   return (
@@ -115,20 +62,31 @@ export default function PricingPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
-              <button className="rounded-full bg-ink text-clay px-5 py-3 text-sm font-semibold tracking-wide shadow-panel hover:-translate-y-0.5 transition">
+              <Link href="/" className="text-sm rounded-full border border-ink/20 px-4 py-2 hover:bg-ink/5">
+                ← หน้าแรก
+              </Link>
+              <button
+                onClick={() => {
+                  if (!priceBook[0]) return;
+                  handleEditPricing(priceBook[0]);
+                  document.getElementById("price-book")?.scrollIntoView({ behavior: "smooth" });
+                }}
+                className="rounded-full bg-ink text-clay px-5 py-3 text-sm font-semibold tracking-wide shadow-panel hover:-translate-y-0.5 transition"
+              >
                 + ปรับราคาแนะนำ
               </button>
               <button onClick={handleExportPriceBook} className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition">
                 Export price book
               </button>
-              <button onClick={() => pricingInputRef.current?.click()} className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition">
-                Import CSV
-              </button>
+              <CsvImport
+                title="นำเข้า price book"
+                convert={importPriceBook}
+                onImport={(rows) => updateData("priceBook", (current) => mergeBy("ingredient", current, rows))}
+                className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition"
+              />
             </div>
           </div>
         </header>
-
-        <input ref={pricingInputRef} type="file" accept=".csv" className="hidden" onChange={handlePricingCsvUpload} />
 
         <section className="rounded-3xl bg-white/85 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
           <div className="flex items-center justify-between">
@@ -147,15 +105,15 @@ export default function PricingPage() {
                 <XAxis dataKey="month" />
                 <YAxis />
                 <Tooltip />
-                <Area type="monotone" dataKey="chicken" stroke="#0F4C3A" fill="#0F4C3A40" />
-                <Area type="monotone" dataKey="basil" stroke="#D75F4B" fill="#D75F4B30" />
-                <Area type="monotone" dataKey="coconut" stroke="#94b49f" fill="#94b49f30" />
+                <Area type="monotone" dataKey="chicken" name="ไก่" stroke="#0F4C3A" fill="#0F4C3A40" />
+                <Area type="monotone" dataKey="basil" name="กะเพรา" stroke="#D75F4B" fill="#D75F4B30" />
+                <Area type="monotone" dataKey="coconut" name="กะทิ" stroke="#94b49f" fill="#94b49f30" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </section>
 
-        <section className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
+        <section id="price-book" className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
@@ -256,38 +214,6 @@ export default function PricingPage() {
         </section>
       </div>
 
-      {showPricingPreview && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-5xl max-h-[80vh] overflow-auto">
-            <h2 className="font-display text-2xl mb-4">Preview Pricing CSV Upload</h2>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse">
-                <thead>
-                  <tr className="border-b">
-                    {Object.keys(pricingCsvPreview[0] || {}).map(key => <th key={key} className="pb-2 text-left font-semibold">{key}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {pricingCsvPreview.slice(0, 10).map((row, i) => (
-                    <tr key={i} className="border-b border-gray-200">
-                      {Object.values(row).map((val, j) => <td key={j} className="py-2 px-1">{String(val)}</td>)}
-                    </tr>
-                  ))}
-                  {pricingCsvPreview.length > 10 && <tr><td colSpan={Object.keys(pricingCsvPreview[0] || {}).length} className="py-2 text-center text-gray-500">... and {pricingCsvPreview.length - 10} more rows</td></tr>}
-                </tbody>
-              </table>
-            </div>
-            <div className="mt-6 flex gap-4 justify-end">
-              <button onClick={() => setShowPricingPreview(false)} className="px-6 py-2 border border-gray-300 rounded-full hover:bg-gray-50 transition">
-                Cancel
-              </button>
-              <button onClick={handleConfirmPricingUpload} className="px-6 py-2 bg-green-600 text-white rounded-full hover:bg-green-700 transition">
-                Confirm Upload
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { formatDateTime, localDateTime } from "@/lib/format";
 
 export type ProcurementItemRow = {
   name: string;
@@ -34,7 +35,7 @@ interface ProcurementFormProps {
     values: ProcurementFormValues;
     items: ProcurementItemRow[];
     totalAmount: number;
-  }) => Promise<void> | void;
+  }) => void;
 }
 
 const defaultItem: ProcurementItemRow = { name: "", qty: 0, uom: "กก.", price: 0 };
@@ -53,7 +54,7 @@ export default function ProcurementForm({
   const [values, setValues] = useState<ProcurementFormValues>({
     supplier: initialValues?.supplier || suppliers[0] || "",
     kitchen: initialValues?.kitchen || kitchens[0] || "",
-    eta: initialValues?.eta || new Date().toISOString().slice(0, 16),
+    eta: initialValues?.eta || localDateTime(),
     status: initialValues?.status || "รออนุมัติ",
     notes: initialValues?.notes || "",
     includeQA: initialValues?.includeQA ?? true,
@@ -82,9 +83,16 @@ export default function ProcurementForm({
   const removeItem = (index: number) =>
     setItems((prev) => prev.filter((_, i) => i !== index));
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const [error, setError] = useState("");
+
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    await onSubmit?.({ values, items, totalAmount });
+    const filled = items.filter((row) => row.name.trim());
+    if (filled.length === 0) return setError("ใส่วัตถุดิบอย่างน้อย 1 รายการ");
+    if (filled.some((row) => !(row.qty > 0) || !(row.price >= 0))) return setError("ปริมาณต้องมากกว่า 0 และราคาต้องไม่ติดลบ");
+    if (!values.eta) return setError("เลือกกำหนดส่งก่อน");
+    setError("");
+    onSubmit?.({ values, items: filled, totalAmount });
   };
 
   return (
@@ -209,7 +217,7 @@ export default function ProcurementForm({
               <div className="space-y-3">
                 {items.map((item, index) => (
                   <div
-                    key={`${item.name}-${index}`}
+                    key={index}
                     className="grid gap-3 sm:grid-cols-[1.2fr_0.6fr_0.6fr_0.6fr_auto] items-center"
                   >
                     <input
@@ -257,6 +265,7 @@ export default function ProcurementForm({
             </section>
 
             <div className="flex flex-wrap gap-3">
+              {error && <p className="w-full text-sm text-ember" role="alert">{error}</p>}
               <button
                 type="submit"
                 className="rounded-full bg-ink text-clay px-5 py-3 text-sm font-semibold tracking-wide shadow-panel"
@@ -265,6 +274,7 @@ export default function ProcurementForm({
               </button>
               <button
                 type="button"
+                onClick={() => window.print()}
                 className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition"
               >
                 Export PDF
@@ -291,10 +301,7 @@ export default function ProcurementForm({
               <div>
                 <p className="text-clay/70">กำหนดส่ง</p>
                 <p className="text-lg font-semibold">
-                  {new Date(values.eta).toLocaleString("th-TH", {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  })}
+                  {values.eta ? formatDateTime(values.eta) : "-"}
                 </p>
               </div>
               <div>
@@ -310,7 +317,7 @@ export default function ProcurementForm({
                 </p>
               </div>
               <p className="text-xs text-clay/70">
-                ฟอร์มนี้ใช้เพื่อสาธิต UX เท่านั้น ยังไม่ได้บันทึกจริงหรือคุม stock จริง
+                เป็นการสาธิต ข้อมูลเก็บไว้ในเบราว์เซอร์นี้เท่านั้น
               </p>
             </div>
           </aside>

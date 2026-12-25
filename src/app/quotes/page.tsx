@@ -1,10 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { quotes } from "@/data/mock-dashboard";
-import { useMemo, useRef, useState } from "react";
+import type { QuoteRecord } from "@/data/mock-dashboard";
+import { useMemo, useState } from "react";
 import { SortableTable, Column } from "@/components/ui/SortableTable";
 import { DetailDrawer } from "@/components/ui/DetailDrawer";
+import { CsvImport } from "@/components/ui/CsvImport";
+import { updateData, useData } from "@/data/store";
+import { downloadCsv, toCsv } from "@/lib/csv";
+import { formatDate } from "@/lib/format";
+import { importQuotes, mergeBy } from "@/lib/importers";
 
 const statusClass = (status: string) => {
   if (status === "อนุมัติ") return "bg-sage/30 text-pine";
@@ -13,89 +18,36 @@ const statusClass = (status: string) => {
 };
 
 const statusOptions = ["ทั้งหมด", "ร่าง", "ส่งแล้ว", "อนุมัติ"];
-const plantOptions = ["ทั้งหมด", ...quotes.map((quote) => quote.plant)];
-
-const downloadCsv = (rows: string[], fileName: string) => {
-  const csvContent = "\uFEFF" + rows.join("\n");
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.click();
-  URL.revokeObjectURL(url);
-};
 
 export default function QuotesPage() {
-  const handleExportQuotes = () => {
-    const headers = ["id", "client", "plant", "mealCount", "pricePerHead", "status", "effectiveDate", "note"];
-    const rows = [
-      headers.join(","),
-      ...quotes.map(quote => [
-        quote.id,
-        quote.client,
-        quote.plant,
-        quote.mealCount,
-        quote.pricePerHead,
-        quote.status,
-        quote.effectiveDate,
-        quote.note || '',
-      ].join(",")),
-    ];
-    downloadCsv(rows, "quotes.csv");
-  };
+  const { quotes } = useData();
+  const plantOptions = ["ทั้งหมด", ...new Set(quotes.map((quote) => quote.plant))];
 
-  const quotesInputRef = useRef<HTMLInputElement>(null);
-  const [quotesCsvPreview, setQuotesCsvPreview] = useState<Record<string, string>[]>([]);
-  const [showQuotesPreview, setShowQuotesPreview] = useState(false);
-
-  const handleQuotesCsvUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = e.target?.result as string;
-      const lines = text.split(/\r?\n/).filter(line => line.trim());
-      if (lines.length < 2) return;
-      const headers = lines[0].split(',').map(h => h.trim());
-      const data = lines.slice(1).map(line => {
-        const values = line.split(',').map(v => v.trim());
-        const obj: Record<string, string> = {};
-        headers.forEach((h, i) => obj[h] = values[i] || '');
-        return obj;
-      });
-      setQuotesCsvPreview(data);
-      setShowQuotesPreview(true);
-    };
-    reader.readAsText(file);
-    event.target.value = '';
-  };
-
-  const handleConfirmQuotesUpload = async () => {
-    // Mock save
-    console.log('Uploading quotes', quotesCsvPreview);
-    setShowQuotesPreview(false);
-  };
+  const handleExportQuotes = () =>
+    downloadCsv(
+      "quotes.csv",
+      toCsv(["id", "client", "plant", "mealCount", "pricePerHead", "status", "effectiveDate", "note"], quotes),
+    );
 
   const [editingQuoteId, setEditingQuoteId] = useState<string | null>(null);
-  const [editedQuoteData, setEditedQuoteData] = useState<Record<string, Partial<typeof quotes[number]>>>({});
+  const [editedQuoteData, setEditedQuoteData] = useState<Record<string, Partial<QuoteRecord>>>({});
 
-  const handleEditQuote = (quote: typeof quotes[number]) => {
+  const handleEditQuote = (quote: QuoteRecord) => {
     setEditingQuoteId(quote.id);
     setEditedQuoteData(prev => ({ ...prev, [quote.id]: { ...quote } }));
   };
 
   const handleSaveQuote = (id: string) => {
-    console.log('Save quote', editedQuoteData[id]);
+    updateData("quotes", (rows) => rows.map((q) => (q.id === id ? { ...q, ...editedQuoteData[id] } : q)));
     setEditingQuoteId(null);
   };
   const [statusFilter, setStatusFilter] = useState("ทั้งหมด");
   const [plantFilter, setPlantFilter] = useState("ทั้งหมด");
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedQuote, setSelectedQuote] = useState<typeof quotes[number] | null>(null);
+  const [selectedId, setSelectedId] = useState("");
+  const selectedQuote = quotes.find((q) => q.id === selectedId);
 
-  const columns = useMemo<Column<typeof quotes[number]>[]>(
-    () => [
+  const columns: Column<QuoteRecord>[] = [
       {
         key: "id",
         label: "รหัส",
@@ -150,6 +102,7 @@ export default function QuotesPage() {
         key: "effectiveDate",
         label: "Effective date",
         sortable: true,
+        render: (row) => formatDate(row.effectiveDate),
       },
       {
         key: "actions",
@@ -158,17 +111,15 @@ export default function QuotesPage() {
         render: (row) => (
           editingQuoteId === row.id ? (
             <div className="flex gap-2 justify-center">
-              <button onClick={() => handleSaveQuote(row.id)} className="px-3 py-1 rounded bg-pine text-white text-xs">Save</button>
-              <button onClick={() => setEditingQuoteId(null)} className="px-3 py-1 rounded border text-xs">Cancel</button>
+              <button onClick={(e) => { e.stopPropagation(); handleSaveQuote(row.id); }} className="px-3 py-1 rounded bg-pine text-white text-xs">Save</button>
+              <button onClick={(e) => { e.stopPropagation(); setEditingQuoteId(null); }} className="px-3 py-1 rounded border text-xs">Cancel</button>
             </div>
           ) : (
-            <button onClick={() => handleEditQuote(row)} className="px-3 py-1 rounded border text-xs hover:bg-gray-100">Edit</button>
+            <button onClick={(e) => { e.stopPropagation(); handleEditQuote(row); }} className="px-3 py-1 rounded border text-xs hover:bg-gray-100">Edit</button>
           )
         ),
       },
-    ],
-    [editingQuoteId, editedQuoteData, handleSaveQuote],
-  );
+    ];
 
   const filteredQuotes = useMemo(() => {
     return quotes.filter((quote) => {
@@ -176,13 +127,12 @@ export default function QuotesPage() {
         statusFilter === "ทั้งหมด" || quote.status === statusFilter;
       const plantOk = plantFilter === "ทั้งหมด" || quote.plant === plantFilter;
       const searchOk =
-        searchTerm === "" || quote.client.toLowerCase().includes(searchTerm.toLowerCase());
+        `${quote.id} ${quote.client}`.toLowerCase().includes(searchTerm.toLowerCase());
       return statusOk && plantOk && searchOk;
     });
-  }, [statusFilter, plantFilter, searchTerm]);
+  }, [quotes, statusFilter, plantFilter, searchTerm]);
 
   return (
-    <>
       <div className="min-h-screen bg-gradient-to-b from-clay/40 via-background to-white text-ink">
       <div className="grain" />
       <div className="page-shell max-w-5xl mx-auto px-6 py-10 space-y-10">
@@ -200,13 +150,16 @@ export default function QuotesPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
+              <Link href="/" className="text-sm rounded-full border border-ink/20 px-4 py-2 hover:bg-ink/5">
+                ← หน้าแรก
+              </Link>
               <Link
                 href="/quotes/new"
                 className="rounded-full bg-ink text-clay px-5 py-3 text-sm font-semibold tracking-wide shadow-panel hover:-translate-y-0.5 transition"
               >
                 + สร้างใบเสนอราคา
               </Link>
-              <button className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition">
+              <button onClick={handleExportQuotes} className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition">
                 Export pipeline
               </button>
             </div>
@@ -214,7 +167,7 @@ export default function QuotesPage() {
         </header>
 
         <section className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap gap-4 items-center justify-between">
             <div>
               <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
                 รายการใบเสนอราคา
@@ -223,18 +176,11 @@ export default function QuotesPage() {
             </div>
             <div className="flex gap-3">
               <button onClick={handleExportQuotes} className="text-sm font-semibold text-pine hover:text-ink transition">Export CSV</button>
-              <button 
+              <CsvImport
+                title="นำเข้าใบเสนอราคา"
+                convert={importQuotes}
+                onImport={(rows) => updateData("quotes", (current) => mergeBy("id", current, rows))}
                 className="text-sm font-semibold text-pine hover:text-ink transition"
-                onClick={() => quotesInputRef.current?.click()}
-              >
-                Import CSV
-              </button>
-              <input
-                ref={quotesInputRef}
-                type="file"
-                accept=".csv"
-                className="hidden"
-                onChange={handleQuotesCsvUpload}
               />
             </div>
           </div>
@@ -285,7 +231,7 @@ export default function QuotesPage() {
               data={filteredQuotes}
               rowKey={(row) => row.id}
               defaultSort={{ key: "effectiveDate", direction: "asc" }}
-              onRowClick={(row) => setSelectedQuote(row)}
+              onRowClick={(row) => setSelectedId(row.id)}
             />
           </div>
         </section>
@@ -295,9 +241,12 @@ export default function QuotesPage() {
             title="รายละเอียดใบเสนอราคา"
             subtitle={selectedQuote.id}
             actions={
-              <button className="rounded-full bg-ink text-clay px-4 py-2 text-sm font-semibold shadow-panel">
+              <Link
+                href={`/procurement/new?quote=${encodeURIComponent(selectedQuote.id)}`}
+                className="rounded-full bg-ink text-clay px-4 py-2 text-sm font-semibold shadow-panel"
+              >
                 สร้าง PO จากใบนี้
-              </button>
+              </Link>
             }
           >
             <div className="space-y-4 text-sm text-ink/80">
@@ -323,73 +272,7 @@ export default function QuotesPage() {
             </div>
           </DetailDrawer>
         )}
-        <div className="rounded-3xl bg-white/90 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-4">
-          <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
-            ไฟล์แนบ mock
-          </p>
-          <ul className="space-y-2 text-sm text-ink/70">
-            <li>proposal.pdf</li>
-            <li>contract.docx</li>
-            <li>menu-samples.xlsx</li>
-          </ul>
-        </div>
       </div>
     </div>
-    {showQuotesPreview && (
-      <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-        <div className="bg-white rounded-3xl p-6 max-w-5xl max-h-[80vh] w-full overflow-auto">
-          <h2 className="font-display text-2xl mb-4">Preview Quotes CSV Upload</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse">
-              <thead>
-                <tr className="border-b">
-                  {Object.keys(quotesCsvPreview[0] || {}).map((key) => (
-                    <th key={key} className="pb-2 text-left font-semibold">
-                      {key}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {quotesCsvPreview.slice(0, 10).map((row, i) => (
-                  <tr key={i} className="border-b border-gray-200">
-                    {Object.values(row).map((val, j) => (
-                      <td key={j} className="py-2 px-1">
-                        {String(val)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-                {quotesCsvPreview.length > 10 && (
-                  <tr>
-                    <td
-                      colSpan={Object.keys(quotesCsvPreview[0] || {}).length}
-                      className="py-2 text-center text-gray-500"
-                    >
-                      ... and {quotesCsvPreview.length - 10} more rows
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          <div className="mt-6 flex gap-4 justify-end">
-            <button
-              onClick={() => setShowQuotesPreview(false)}
-              className="px-6 py-2 border border-gray-300 rounded-full hover:bg-gray-50 transition"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={handleConfirmQuotesUpload}
-              className="px-6 py-2 bg-green-600 text-white rounded-full hover:bg-green-700 transition"
-            >
-              Confirm Upload
-            </button>
-          </div>
-        </div>
-      </div>
-    )}
-    </>
   );
 }

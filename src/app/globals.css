@@ -41,6 +41,25 @@ body {
   z-index: 1;
 }
 
+/* Wide tables scroll inside their card instead of widening the page. */
+.page-shell .grid > * {
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .overflow-x-auto > table {
+    min-width: 40rem;
+  }
+}
+
+@media print {
+  button,
+  a,
+  .grain {
+    display: none !important;
+  }
+}
+
 @layer utilities {
   .text-balance {
     text-wrap: balance;

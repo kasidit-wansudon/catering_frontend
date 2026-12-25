@@ -2,12 +2,6 @@
 
 import Link from "next/link";
 import {
-  factories,
-  procurementOrders,
-  quotes,
-  stockAdjustments,
-} from "@/data/mock-dashboard";
-import {
   Bar,
   BarChart,
   CartesianGrid,
@@ -18,80 +12,24 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { CsvImport } from "@/components/ui/CsvImport";
+import { updateData, useData } from "@/data/store";
+import { downloadCsv, toCsv } from "@/lib/csv";
+import { formatDateTime } from "@/lib/format";
+import { importFactories, mergeBy } from "@/lib/importers";
 import type { FactoryProfile } from "@/data/mock-dashboard";
 
-const capacityData = factories.map((factory) => ({
-  name: factory.name,
-  capacity: factory.capacityPerDay,
-  contracts: factory.activeContracts * 500,
-}));
-
-const quoteTimeline = quotes.map((quote) => ({
-  name: quote.client,
-  price: quote.pricePerHead,
-  meals: quote.mealCount,
-}));
-
-const downloadCsv = (rows: string[], fileName: string) => {
-  const csvContent = "\uFEFF" + rows.join("\n");
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.click();
-  URL.revokeObjectURL(url);
-};
-
 export default function FactoriesPage() {
-  const handleExportFactories = () => {
-    const headers = ["name", "location", "capacityPerDay", "activeContracts", "kitchenLead", "status"];
-    const rows = [
-      headers.join(","),
-      ...factories.map(factory => [
-        factory.name,
-        factory.location,
-        factory.capacityPerDay,
-        factory.activeContracts,
-        factory.kitchenLead,
-        factory.status,
-      ].join(",")),
-    ];
-    downloadCsv(rows, "factories.csv");
-  };
+  const { factories, orders: procurementOrders, quotes, adjustments: stockAdjustments } = useData();
+  const capacityData = factories.map((f) => ({ name: f.name, capacity: f.capacityPerDay }));
+  const quoteTimeline = quotes.map((q) => ({ name: q.client, price: q.pricePerHead, meals: q.mealCount }));
 
-  const factoryInputRef = useRef<HTMLInputElement>(null);
-  const [factoryCsvPreview, setFactoryCsvPreview] = useState<Record<string, string>[]>([]);
-  const [showFactoryPreview, setShowFactoryPreview] = useState(false);
-
-  const handleFactoryCsvUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = e.target?.result as string;
-      const lines = text.split(/\r?\n/).filter(line => line.trim());
-      if (lines.length < 2) return;
-      const headers = lines[0].split(',').map(h => h.trim());
-      const data = lines.slice(1).map(line => {
-        const values = line.split(',').map(v => v.trim());
-        const obj: Record<string, string> = {};
-        headers.forEach((h, i) => obj[h] = values[i] || '');
-        return obj;
-      });
-      setFactoryCsvPreview(data);
-      setShowFactoryPreview(true);
-    };
-    reader.readAsText(file);
-    event.target.value = '';
-  };
-
-  const handleConfirmFactoryUpload = async () => {
-    // Mock save
-    console.log('Uploading factories', factoryCsvPreview);
-    setShowFactoryPreview(false);
-  };
+  const handleExportFactories = () =>
+    downloadCsv(
+      "factories.csv",
+      toCsv(["name", "location", "capacityPerDay", "activeContracts", "kitchenLead", "status"], factories),
+    );
 
   const [editingFactory, setEditingFactory] = useState<string | null>(null);
   const [editedFactoryData, setEditedFactoryData] = useState<Record<string, Partial<FactoryProfile>>>({});
@@ -102,7 +40,7 @@ export default function FactoriesPage() {
   };
 
   const handleSaveFactory = (name: string) => {
-    console.log('Save factory', editedFactoryData[name]);
+    updateData("factories", (rows) => rows.map((f) => (f.name === name ? { ...f, ...editedFactoryData[name] } : f)));
     setEditingFactory(null);
   };
   return (
@@ -128,7 +66,7 @@ export default function FactoriesPage() {
                 ← หน้าแรก
               </Link>
               <Link
-                href="/procurement"
+                href="/procurement/new"
                 className="rounded-full bg-ink text-clay px-5 py-3 text-sm font-semibold tracking-wide shadow-panel hover:-translate-y-0.5 transition"
               >
                 เปิด PO ใหม่
@@ -223,7 +161,7 @@ export default function FactoriesPage() {
         </section>
 
         <section className="rounded-3xl bg-white/95 border border-white/60 shadow-panel backdrop-blur-sm p-6 space-y-5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap gap-4 items-center justify-between">
             <div>
               <p className="text-xs uppercase tracking-[0.4em] text-ink/40 font-semibold">
                 รายการโรงครัว
@@ -233,11 +171,16 @@ export default function FactoriesPage() {
             <button onClick={handleExportFactories} className="text-sm font-semibold text-pine hover:text-ink transition">
               Export รายชื่อ
             </button>
-            <button onClick={() => factoryInputRef.current?.click()} className="text-sm font-semibold text-pine hover:text-ink transition">
-              Import CSV
-            </button>
+            <CsvImport
+              title="นำเข้าโรงครัว"
+              convert={importFactories}
+              onImport={(rows) => updateData("factories", (current) => mergeBy("name", current, rows))}
+              className="text-sm font-semibold text-pine hover:text-ink transition"
+            />
+            <Link href="/kitchens" className="text-sm font-semibold text-pine hover:text-ink transition">
+              เพิ่ม/ลบครัว →
+            </Link>
           </div>
-          <input ref={factoryInputRef} type="file" accept=".csv" className="hidden" onChange={handleFactoryCsvUpload} />
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead>
@@ -328,7 +271,7 @@ export default function FactoriesPage() {
                     </span>
                   </div>
                   <p className="text-xs text-ink/60 mt-1">Supplier: {po.supplier}</p>
-                  <p className="text-sm text-ink mt-1">ETA {po.eta} · {po.status}</p>
+                  <p className="text-sm text-ink mt-1">ETA {formatDateTime(po.eta)} · {po.status}</p>
                 </li>
               ))}
             </ul>
@@ -354,38 +297,6 @@ export default function FactoriesPage() {
         </section>
       </div>
 
-      {showFactoryPreview && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-5xl max-h-[80vh] overflow-auto">
-            <h2 className="font-display text-2xl mb-4">Preview Factory CSV Upload</h2>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse">
-                <thead>
-                  <tr className="border-b">
-                    {Object.keys(factoryCsvPreview[0] || {}).map(key => <th key={key} className="pb-2 text-left font-semibold">{key}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {factoryCsvPreview.slice(0, 10).map((row, i) => (
-                    <tr key={i} className="border-b border-gray-200">
-                      {Object.values(row).map((val, j) => <td key={j} className="py-2 px-1">{String(val)}</td>)}
-                    </tr>
-                  ))}
-                  {factoryCsvPreview.length > 10 && <tr><td colSpan={Object.keys(factoryCsvPreview[0] || {}).length} className="py-2 text-center text-gray-500">... and {factoryCsvPreview.length - 10} more rows</td></tr>}
-                </tbody>
-              </table>
-            </div>
-            <div className="mt-6 flex gap-4 justify-end">
-              <button onClick={() => setShowFactoryPreview(false)} className="px-6 py-2 border border-gray-300 rounded-full hover:bg-gray-50 transition">
-                Cancel
-              </button>
-              <button onClick={handleConfirmFactoryUpload} className="px-6 py-2 bg-green-600 text-white rounded-full hover:bg-green-700 transition">
-                Confirm Upload
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

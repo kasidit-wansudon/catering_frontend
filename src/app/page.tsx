@@ -16,7 +16,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import {
   contractKPIs,
   ingredientPriceTrend,
@@ -24,42 +24,21 @@ import {
   mealShare,
   productionPlan,
   procurementAlerts,
-  recipes,
-  stockLevels,
   weeklyCostTrend,
 } from "@/data/mock-dashboard";
-import { useDataContext } from "@/context/DataContext";
+import { resetData, updateData, useData } from "@/data/store";
+import { CsvImport } from "@/components/ui/CsvImport";
+import { downloadCsv, toCsv } from "@/lib/csv";
+import { importRecipes, importStock, mergeBy } from "@/lib/importers";
+import type { Recipe, StockSnapshot } from "@/data/mock-dashboard";
 
-type ImportState = {
-  status: "idle" | "success" | "error";
-  message: string;
-  rows: number;
-  timestamp?: string;
-  fileName?: string;
-};
+type ImportNote = { rows: number; fileName: string; timestamp: string };
 
-const initialImportState: ImportState = {
-  status: "idle",
-  message: "รอไฟล์ CSV",
-  rows: 0,
-};
-
-const downloadCsv = (rows: string[], fileName: string) => {
-  const csvContent = "\uFEFF" + rows.join("\n");
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.click();
-  URL.revokeObjectURL(url);
-};
-
-const parseCsvLines = (text: string) =>
-  text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length);
+const importNote = (rows: number, fileName: string): ImportNote => ({
+  rows,
+  fileName,
+  timestamp: new Date().toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" }),
+});
 
 const managementLinks = [
   {
@@ -92,6 +71,11 @@ const managementLinks = [
     title: "สต็อก & ปรับยอด",
     desc: "ประวัติการปรับสต็อกต่อครัว",
   },
+  {
+    href: "/kitchens",
+    title: "ครัวปลายทาง",
+    desc: "เพิ่ม แก้ไข ลบครัว",
+  },
 ];
 
 const procurementStatusClass = (status: string) => {
@@ -111,131 +95,38 @@ const inventoryStatusClass = (status: string) => {
 };
 
 export default function Home() {
-  const recipeInputRef = useRef<HTMLInputElement>(null);
-  const stockInputRef = useRef<HTMLInputElement>(null);
-  const [recipeImport, setRecipeImport] = useState<ImportState>(
-    initialImportState,
-  );
-  const [stockImport, setStockImport] = useState<ImportState>(
-    initialImportState,
-  );
-  const { isMock, toggleMock } = useDataContext();
+  const { recipes, stock: stockLevels } = useData();
+  const [recipeImport, setRecipeImport] = useState<ImportNote | null>(null);
+  const [stockImport, setStockImport] = useState<ImportNote | null>(null);
 
-  const lowCoverageCount = useMemo(
-    () => stockLevels.filter((stock) => stock.coverageDays < 3).length,
-    [],
-  );
+  const lowCoverageCount = stockLevels.filter((stock) => stock.coverageDays < 3).length;
 
   const handleExportProductionPlan = () => {
-    const headers = ["day", "shift", "headcount", "menu"];
-    const rows = [
-      headers.join(","),
-      ...productionPlan.map((plan) =>
-        [
-          plan.day,
-          plan.shift,
-          plan.headcount,
-          plan.menu.join(" | "),
-        ].join(","),
-      ),
-    ];
-    downloadCsv(rows, `production-plan-${Date.now()}.csv`);
+    const rows = productionPlan.map((plan) => ({ ...plan, menu: plan.menu.join(" | ") }));
+    downloadCsv(`production-plan-${Date.now()}.csv`, toCsv(["day", "shift", "headcount", "menu"], rows));
   };
 
-  const importStatusClass = (state: ImportState) => {
-    if (state.status === "success") return "text-pine";
-    if (state.status === "error") return "text-ember";
-    return "text-ink/60";
+  const handleImportRecipes = (rows: Partial<Recipe>[], fileName: string) => {
+    updateData("recipes", (current) => mergeBy("name", current, rows, { ingredients: [] }));
+    setRecipeImport(importNote(rows.length, fileName));
   };
 
-  const handleExport = (type: "recipes" | "stock") => {
-    if (type === "recipes") {
-      const rows = [
-        "name,category,factory,portions,cost_per_plate,margin",
-        ...recipes.map(
-          (recipe) =>
-            `${recipe.name},${recipe.category},${recipe.factory},${recipe.portions},${recipe.costPerPlate},${recipe.margin}`,
-        ),
-      ];
-      downloadCsv(rows, `recipes-mock-${Date.now()}.csv`);
-    } else {
-      const rows = [
-        "ingredient,on_hand,uom,coverage_days,status",
-        ...stockLevels.map(
-          (stock) =>
-            `${stock.ingredient},${stock.onHand},${stock.uom},${stock.coverageDays},${stock.status}`,
-        ),
-      ];
-      downloadCsv(rows, `stock-mock-${Date.now()}.csv`);
-    }
+  const handleImportStock = (rows: StockSnapshot[], fileName: string) => {
+    updateData("stock", (current) => mergeBy("ingredient", current, rows));
+    setStockImport(importNote(rows.length, fileName));
   };
 
-  const handleImport = (
-    type: "recipes" | "stock",
-    event: React.ChangeEvent<HTMLInputElement>,
-  ) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result ?? "");
-      const lines = parseCsvLines(text);
-      const hasHeader =
-        lines[0]?.toLowerCase().includes("name") ||
-        lines[0]?.toLowerCase().includes("ingredient");
-      const payload = hasHeader ? lines.slice(1) : lines;
-
-      if (!payload.length) {
-        const errorState: ImportState = {
-          status: "error",
-          message: "ไม่พบข้อมูลในไฟล์ที่อัปโหลด",
-          rows: 0,
-          fileName: file.name,
-        };
-        if (type === "recipes") {
-          setRecipeImport(errorState);
-        } else {
-          setStockImport(errorState);
-        }
-        return;
-      }
-
-      const successState: ImportState = {
-        status: "success",
-        message: `Import สำเร็จ ${payload.length} แถว`,
-        rows: payload.length,
-        fileName: file.name,
-        timestamp: new Date().toLocaleString("th-TH", {
-          dateStyle: "medium",
-          timeStyle: "short",
-        }),
-      };
-
-      if (type === "recipes") {
-        setRecipeImport(successState);
-      } else {
-        setStockImport(successState);
-      }
-    };
-
-    reader.onerror = () => {
-      const errorState: ImportState = {
-        status: "error",
-        message: "อ่านไฟล์ไม่สำเร็จ กรุณาลองใหม่",
-        rows: 0,
-        fileName: file.name,
-      };
-      if (type === "recipes") {
-        setRecipeImport(errorState);
-      } else {
-        setStockImport(errorState);
-      }
-    };
-
-    reader.readAsText(file);
-    event.target.value = "";
-  };
+  const describe = (note: ImportNote | null) =>
+    note ? (
+      <>
+        นำเข้าแล้ว {note.rows} แถว
+        <span className="block text-xs text-clay/60">
+          {note.fileName} · {note.timestamp}
+        </span>
+      </>
+    ) : (
+      "รอไฟล์ CSV"
+    );
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-clay via-background to-sand text-ink">
@@ -253,7 +144,7 @@ export default function Home() {
                 </h1>
                 <p className="text-ink/70 max-w-3xl mt-2 text-base sm:text-lg">
                   มอนิเตอร์สูตร ต้นทุน การจัดซื้อ ใบเสนอราคา และสต็อก แบบ mock data
-                  พร้อมต่อยอดเชื่อม Odoo ผ่าน XML-RPC/JSON-RPC
+                  แก้ไขได้ทุกหน้า ข้อมูลเก็บไว้ในเบราว์เซอร์นี้เท่านั้น
                 </p>
               </div>
               <div className="flex flex-wrap gap-3">
@@ -263,12 +154,9 @@ export default function Home() {
                 >
                   + ออกใบเสนอราคา
                 </Link>
-                <button
-                  className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition"
-                  onClick={() => recipeInputRef.current?.click()}
-                >
+                <CsvImport title="นำเข้าสูตร" convert={importRecipes} onImport={handleImportRecipes} className="rounded-full border border-ink/20 px-5 py-3 text-sm font-semibold tracking-wide text-ink hover:bg-ink/5 transition">
                   Import สูตร (CSV)
-                </button>
+                </CsvImport>
               </div>
             </div>
           </div>
@@ -613,59 +501,39 @@ export default function Home() {
               </div>
             </div>
             <div className="space-y-4">
-              <div className="rounded-2xl border border-white/20 bg-black/20 p-4 flex justify-between items-center">
+              <div className="rounded-2xl border border-white/20 bg-black/20 p-4 flex flex-wrap gap-3 justify-between items-center">
                 <div>
                   <p className="text-sm font-semibold uppercase tracking-[0.3em] text-clay/70">
                     Recipes
                   </p>
-                  <p className={`text-sm ${importStatusClass(recipeImport)}`}>
-                    {recipeImport.message}
-                    {recipeImport.fileName && (
-                      <span className="block text-xs text-clay/60">
-                        {recipeImport.fileName} · {recipeImport.timestamp}
-                      </span>
-                    )}
-                  </p>
+                  <p className="text-sm text-clay/80">{describe(recipeImport)}</p>
                 </div>
                 <div className="flex gap-2">
-                  <button
-                    className="rounded-full border border-clay/30 px-4 py-2 text-xs font-semibold tracking-wide hover:bg-white/10 transition"
-                    onClick={() => recipeInputRef.current?.click()}
-                  >
-                    Import CSV
-                  </button>
+                  <CsvImport title="นำเข้าสูตร" convert={importRecipes} onImport={handleImportRecipes} className="rounded-full border border-clay/30 px-4 py-2 text-xs font-semibold tracking-wide hover:bg-white/10 transition">
+                  Import CSV
+                </CsvImport>
                   <button
                     className="rounded-full bg-clay/20 px-4 py-2 text-xs font-semibold tracking-wide hover:bg-clay/30 transition"
-                    onClick={() => handleExport("recipes")}
+                    onClick={() => downloadCsv(`recipes-${Date.now()}.csv`, toCsv(["name", "category", "factory", "portions", "costPerPlate", "margin"], recipes))}
                   >
                     Export CSV
                   </button>
                 </div>
               </div>
-              <div className="rounded-2xl border border-white/20 bg-black/20 p-4 flex justify-between items-center">
+              <div className="rounded-2xl border border-white/20 bg-black/20 p-4 flex flex-wrap gap-3 justify-between items-center">
                 <div>
                   <p className="text-sm font-semibold uppercase tracking-[0.3em] text-clay/70">
                     Stock levels
                   </p>
-                  <p className={`text-sm ${importStatusClass(stockImport)}`}>
-                    {stockImport.message}
-                    {stockImport.fileName && (
-                      <span className="block text-xs text-clay/60">
-                        {stockImport.fileName} · {stockImport.timestamp}
-                      </span>
-                    )}
-                  </p>
+                  <p className="text-sm text-clay/80">{describe(stockImport)}</p>
                 </div>
                 <div className="flex gap-2">
-                  <button
-                    className="rounded-full border border-clay/30 px-4 py-2 text-xs font-semibold tracking-wide hover:bg-white/10 transition"
-                    onClick={() => stockInputRef.current?.click()}
-                  >
+                  <CsvImport title="นำเข้าสต็อก" convert={importStock} onImport={handleImportStock} className="rounded-full border border-clay/30 px-4 py-2 text-xs font-semibold tracking-wide hover:bg-white/10 transition">
                     Import CSV
-                  </button>
+                  </CsvImport>
                   <button
                     className="rounded-full bg-clay/20 px-4 py-2 text-xs font-semibold tracking-wide hover:bg-clay/30 transition"
-                    onClick={() => handleExport("stock")}
+                    onClick={() => downloadCsv(`stock-${Date.now()}.csv`, toCsv(["ingredient", "onHand", "uom", "coverageDays", "status"], stockLevels))}
                   >
                     Export CSV
                   </button>
@@ -755,30 +623,16 @@ export default function Home() {
             </div>
             <div className="mt-4 flex justify-center">
               <button
-                onClick={toggleMock}
+                type="button"
+                onClick={() => confirm("ล้างทุกอย่างที่แก้ไว้ แล้วกลับไปใช้ข้อมูลตัวอย่างเดิม?") && resetData()}
                 className="rounded-full border border-ink/20 px-4 py-2 text-sm hover:bg-ink/5 transition"
               >
-                {isMock ? 'Mock Mode' : 'Real API Mode'}
+                รีเซ็ตข้อมูลตัวอย่าง
               </button>
             </div>
           </div>
         </section>
       </div>
-
-      <input
-        ref={recipeInputRef}
-        type="file"
-        accept=".csv"
-        className="hidden"
-        onChange={(event) => handleImport("recipes", event)}
-      />
-      <input
-        ref={stockInputRef}
-        type="file"
-        accept=".csv"
-        className="hidden"
-        onChange={(event) => handleImport("stock", event)}
-      />
     </div>
   );
 }

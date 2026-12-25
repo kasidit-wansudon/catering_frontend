@@ -1,78 +1,75 @@
 "use client";
 
 import { Suspense } from "react";
-import { useSearchParams } from "next/navigation";
-import { factories, procurementOrders } from "@/data/mock-dashboard";
+import { useRouter, useSearchParams } from "next/navigation";
+import type { ProcurementOrder } from "@/data/mock-dashboard";
+import { updateData, useData } from "@/data/store";
+import { mergeBy, nextNumber } from "@/lib/importers";
 import ProcurementForm, {
-  ProcurementFormValues,
-  ProcurementItemRow,
-  ProcurementStatus,
+  type ProcurementFormValues,
+  type ProcurementItemRow,
 } from "@/components/procurement/ProcurementForm";
 
-const supplierList = Array.from(
-  new Set(procurementOrders.map((po) => po.supplier)),
-);
+// Orders from the sample data only have a summary such as "เนื้ออกไก่ 900 กก.".
+function itemsOf(po: ProcurementOrder): ProcurementItemRow[] {
+  if (po.items) return po.items;
+  const match = /^(.+?)\s+([\d.,]+)\s*(\S+)?$/.exec(po.itemSummary);
+  const qty = Number(match?.[2].replace(/,/g, "")) || 1;
+  return [{ name: match?.[1] ?? po.itemSummary, qty, uom: match?.[3] ?? "หน่วย", price: Math.round((po.total / qty) * 100) / 100 }];
+}
 
 function NewPOPageContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
-  const poNumber = searchParams.get("po");
+  const { orders, factories, quotes } = useData();
+  const existingPO = orders.find((po) => po.poNumber === searchParams.get("po"));
+  const quote = quotes.find((q) => q.id === searchParams.get("quote"));
+  const kitchens = factories.map((f) => f.name);
 
-  const existingPO = poNumber
-    ? procurementOrders.find((po) => po.poNumber === poNumber)
-    : null;
-
-  const initialValues: Partial<ProcurementFormValues> | undefined = existingPO
+  const initialValues: Partial<ProcurementFormValues> = existingPO
     ? {
         supplier: existingPO.supplier,
-        kitchen: factories[0]?.name || "",
-        eta: new Date().toISOString().slice(0, 16),
-        status: existingPO.status as ProcurementStatus,
-        notes: `แก้ไข PO: ${existingPO.poNumber} - ${existingPO.itemSummary}`,
-        includeQA: true,
+        kitchen: existingPO.kitchen,
+        eta: /^\d{4}-\d{2}-\d{2}T/.test(existingPO.eta) ? existingPO.eta : undefined,
+        status: existingPO.status,
+        notes: existingPO.notes,
+        includeQA: existingPO.includeQA,
       }
-    : undefined;
+    : quote
+      ? {
+          kitchen: kitchens.includes(quote.plant) ? quote.plant : undefined,
+          notes: `สำหรับใบเสนอราคา ${quote.id} · ${quote.client} · ${quote.mealCount.toLocaleString()} หัว/มื้อ`,
+        }
+      : {};
 
-  const initialItems: ProcurementItemRow[] | undefined = existingPO
-    ? [
-        {
-          name: existingPO.itemSummary.split(" ")[0] || "วัตถุดิบ",
-          qty: parseInt(existingPO.itemSummary.split(" ")[1]) || 0,
-          uom: existingPO.itemSummary.split(" ")[2] || "กก.",
-          price: Math.round(
-            existingPO.total /
-              (parseInt(existingPO.itemSummary.split(" ")[1]) || 1),
-          ),
-        },
-      ]
-    : undefined;
-
-  const handleSubmit = async (payload: {
+  const handleSubmit = ({ values, items, totalAmount }: {
     values: ProcurementFormValues;
     items: ProcurementItemRow[];
     totalAmount: number;
   }) => {
-    console.log("Submitting PO:", payload);
-    if (existingPO) {
-      console.log("Updating existing PO:", existingPO.poNumber);
-    } else {
-      console.log("Creating new PO");
-    }
+    updateData("orders", (rows) =>
+      mergeBy("poNumber", rows, [
+        {
+          ...values,
+          poNumber: existingPO?.poNumber ?? nextNumber(rows.map((po) => po.poNumber), "PO-", 4),
+          items,
+          itemSummary: items.map((i) => `${i.name} ${i.qty.toLocaleString()} ${i.uom}`).join(", "),
+          total: totalAmount,
+        },
+      ]),
+    );
+    router.push("/procurement");
   };
 
   return (
     <ProcurementForm
-      title={
-        existingPO ? `แก้ไขใบสั่งซื้อ ${existingPO.poNumber}` : "สร้างใบสั่งซื้อวัตถุดิบใหม่"
-      }
-      description={
-        existingPO
-          ? `แก้ไขรายละเอียดใบสั่งซื้อ ${existingPO.poNumber}`
-          : "ใช้สำหรับออก PO ให้ supplier พร้อมรายละเอียดวัตถุดิบ ราคาต่อหน่วย และกำหนดส่ง (ข้อมูล mock ยังไม่เชื่อมระบบจริง)"
-      }
-      suppliers={supplierList}
-      kitchens={factories.map((f) => f.name)}
+      key={existingPO?.poNumber ?? quote?.id ?? "new"}
+      title={existingPO ? `แก้ไขใบสั่งซื้อ ${existingPO.poNumber}` : "สร้างใบสั่งซื้อวัตถุดิบใหม่"}
+      description="รายละเอียดวัตถุดิบ ราคาต่อหน่วย และกำหนดส่ง (ข้อมูล mock ยังไม่เชื่อมระบบจริง)"
+      suppliers={[...new Set(orders.map((po) => po.supplier))]}
+      kitchens={kitchens}
       initialValues={initialValues}
-      initialItems={initialItems}
+      initialItems={existingPO && itemsOf(existingPO)}
       submitLabel={existingPO ? "บันทึกการแก้ไข" : "บันทึก PO (mock)"}
       cancelHref="/procurement"
       onSubmit={handleSubmit}
