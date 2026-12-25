@@ -18,25 +18,32 @@ export type DemoData = typeof sample;
 const KEY = "catering-demo-v1";
 const listeners = new Set<() => void>();
 let data: DemoData = sample;
-let loaded = false;
+let saved: string | null | undefined; // what `data` was read from; undefined: not read yet
+
+// Another tab may have saved something since. Without a change `data` stays the same object.
+function refresh() {
+  try {
+    const now = localStorage.getItem(KEY);
+    if (now === saved) return;
+    saved = now;
+    const stored = JSON.parse(now ?? "null");
+    data = stored && Object.keys(sample).every((k) => Array.isArray(stored[k])) ? stored : sample;
+  } catch {
+    // Storage is blocked or damaged: go on with what we have.
+  }
+}
 
 function read(): DemoData {
-  if (!loaded) {
-    loaded = true;
-    try {
-      const saved = JSON.parse(localStorage.getItem(KEY) ?? "null");
-      if (saved && Object.keys(sample).every((k) => Array.isArray(saved[k]))) data = saved;
-    } catch {
-      // Storage is blocked or damaged: go on with the sample data.
-    }
-  }
+  if (saved === undefined) refresh();
   return data;
 }
 
 function commit(next: DemoData) {
   data = next;
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    const text = JSON.stringify(next);
+    localStorage.setItem(KEY, text);
+    saved = text;
   } catch {
     // Without storage the changes last until the page is reloaded.
   }
@@ -44,18 +51,26 @@ function commit(next: DemoData) {
 }
 
 export function updateData<K extends keyof DemoData>(key: K, change: (rows: DemoData[K]) => DemoData[K]) {
-  const current = read();
-  commit({ ...current, [key]: change(current[key]) });
+  refresh();
+  commit({ ...data, [key]: change(data[key]) });
 }
 
 export const resetData = () => commit(sample);
 
-export const useData = () =>
-  useSyncExternalStore(
-    (notify) => {
-      listeners.add(notify);
-      return () => listeners.delete(notify);
-    },
-    read,
-    () => sample,
-  );
+export function subscribe(notify: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== KEY && event.key !== null) return; // null: everything was cleared
+    refresh();
+    notify();
+  };
+  listeners.add(notify);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(notify);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+export const getData = read;
+
+export const useData = () => useSyncExternalStore(subscribe, read, () => sample);
